@@ -64,7 +64,7 @@ python manage.py runserver
 # Admin: http://localhost:8000/admin/
 ```
 
-> 💡 **Per deploy in produzione** senza Docker, usa lo script [`scripts/1_install.sh`](scripts/1_install.sh): prepara database, codice e servizio Gunicorn e mostra un esempio di configurazione Nginx. Leggi prima [scripts/README.md](scripts/README.md).
+> 💡 **Per deploy in produzione** senza Docker, usa lo script [`scripts/1_install.sh`](scripts/1_install.sh): prepara database, codice, file `.env` e servizio Gunicorn e mostra la configurazione Nginx da incollare. Leggi prima [scripts/README.md](scripts/README.md).
 
 ---
 
@@ -183,7 +183,7 @@ docker compose exec web python manage.py setup_holidays --list
 - Email codificate in **Base64** nell'HTML sorgente
 - Decodifica solo su interazione utente (hover/click)
 - Bot vedono solo placeholder testuali
-- Protezione nel footer e nella pagina Contatti; l'indirizzo resta leggibile nei dati strutturati JSON-LD e in alcune pagine di prenotazioni e domiciliazioni
+- Protezione nel footer e nella pagina Contatti; l'indirizzo resta leggibile nella pagina privacy, nel feed RSS e in alcune pagine di prenotazioni e domiciliazioni
 
 ### 🗺️ SEO & Indicizzazione
 - **Sitemap XML** dinamica (`/sitemap.xml`) via Wagtail
@@ -420,12 +420,11 @@ La cartella `scripts/` contiene strumenti per il deploy e il monitoraggio:
 
 ```bash
 # 1. Primo deploy (sul server, come root, da qualsiasi cartella)
-#    Lo script installa in APP_DIR configurato, non nella directory corrente
-sudo bash scripts/1_install.sh
+#    Copia lo script sul server e scrivi i tuoi valori nelle prime righe
+sudo bash 1_install.sh
 
 # 2. Verifica produzione (da qualsiasi macchina con accesso internet)
-#    Verifica il DOMAIN configurato via HTTP
-bash scripts/2_verifiche.sh
+bash scripts/2_verifiche.sh tuo-dominio.it
 ```
 
 > 📖 Vedi [scripts/README.md](scripts/README.md) per documentazione dettagliata.
@@ -467,7 +466,7 @@ python manage.py collectstatic --noinput
 gunicorn sld_project.wsgi:application -c gunicorn.conf.py
 ```
 
-> 💡 **Consigliato**: Usa [`scripts/1_install.sh`](scripts/1_install.sh) per preparare il server con Gunicorn come servizio systemd. Nginx va configurato a mano, partendo dall'esempio che lo script mostra alla fine.
+> 💡 **Consigliato**: Usa [`scripts/1_install.sh`](scripts/1_install.sh) per preparare il server con Gunicorn come servizio systemd. Nginx e certificato restano da fare a mano, con i passi che lo script mostra alla fine.
 
 ### Licenze
 

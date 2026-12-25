@@ -306,7 +306,7 @@ docker compose exec web python manage.py createsuperuser
 
 ## Configurazione Produzione con Gunicorn
 
-Per garantire che Django usi le impostazioni di produzione (DEBUG=False, sicurezza attiva), configura il servizio systemd. Nome e percorsi sono esempi. Il servizio creato da `scripts/1_install.sh` si chiama `gunicorn_studio.service` e non contiene la riga `DJANGO_SETTINGS_MODULE`: va aggiunta.
+Per garantire che Django usi le impostazioni di produzione (DEBUG=False, sicurezza attiva), configura il servizio systemd. Nome e percorsi sono esempi. Con `scripts/1_install.sh` è già pronto e si chiama `gunicorn_studio.service`.
 
 ### File: `/etc/systemd/system/gunicorn-studiolegale.service`
 
@@ -357,11 +357,11 @@ Il sito include pagine di errore personalizzate per 403, 404 e 500:
 
 | Codice | Template | Descrizione |
 |--------|----------|-------------|
-| 403 | `sld_project/templates/403.html` | Accesso negato (per gli errori CSRF compare la pagina di Django) |
+| 403 | `sld_project/templates/403.html` | Accesso negato, anche quando scade la sessione di un modulo (errore CSRF) |
 | 404 | `sld_project/templates/404.html` | Pagina non trovata |
 | 500 | `sld_project/templates/500.html` | Errore del server |
 
-Le pagine 403 e 500 includono un link mailto con informazioni diagnostiche automatiche (URL, timestamp, browser, ecc.) per facilitare la segnalazione degli errori.
+Le pagine 403 e 500 includono un link mailto con informazioni diagnostiche automatiche (URL, timestamp, browser, ecc.) per facilitare la segnalazione degli errori. L'indirizzo è l'email visibile ai clienti di Impostazioni Studio: se manca, il link non compare.
 
 ## Note Importanti
 

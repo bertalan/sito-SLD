@@ -9,6 +9,16 @@ e questo progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/)
 
 ### ✨ Nuove Funzionalità
 - Impostazioni Studio: prenotazioni e domiciliazioni possono arrivare a indirizzi diversi
+- `1_install.sh` prepara il file `.env`, il dominio del sito e il servizio con le impostazioni di produzione, e si può rilanciare per aggiornare
+- `2_verifiche.sh` riceve il dominio come argomento e controlla anche DEBUG, allegati e file riservati
+
+### 🐛 Correzioni
+- Prenotazioni: un impegno del calendario o un appuntamento fuori griglia toglie tutti gli orari che tocca, anche con slot diversi da 30 minuti
+- Pagine 403 e 500: l'email è quella di Impostazioni Studio; quando scade un modulo compare la pagina in italiano
+- L'email dello studio non è più in chiaro nei dati strutturati JSON-LD
+- Durata e prezzo nei testi della pagina Contatti e dell'admin seguono la configurazione
+- `setup_demo_data` conserva dominio e Impostazioni Studio e usa icone esistenti
+- `2_verifiche.sh`: certificato e versioni TLS verificati davvero, titoli con apostrofo riconosciuti
 
 ## [2.0.0] - 2026-12-25
 
