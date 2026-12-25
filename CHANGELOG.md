@@ -5,7 +5,7 @@ Tutte le modifiche significative a questo progetto sono documentate in questo fi
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/),
 e questo progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
-## [Non rilasciato]
+## [2.1.0] - 2026-12-25
 
 ### ✨ Nuove Funzionalità
 - Impostazioni Studio: prenotazioni e domiciliazioni possono arrivare a indirizzi diversi
