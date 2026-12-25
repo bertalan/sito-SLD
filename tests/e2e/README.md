@@ -30,7 +30,7 @@ cd tests/e2e
 BASE_URL=http://localhost:8010 pytest -v -n 4
 ```
 
-I quattro test di Matomo falliscono: sullo STAGE le statistiche sono spente.
+Quattro test di Matomo vengono saltati dove le statistiche sono spente, come sullo STAGE.
 
 ### Solo test cookie banner
 ```bash

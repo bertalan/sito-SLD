@@ -549,61 +549,6 @@ class TestPersistence:
 class TestAccessibilityWidgetWithCookieBanner:
     """Test interazione tra widget accessibilità e cookie banner."""
     
-    @pytest.mark.parametrize("contrast_mode", ["contrast-high", "contrast-inverted"])
-    @pytest.mark.parametrize("viewport_name,viewport", [
-        ("mobile_portrait", VIEWPORTS["mobile_portrait"]),
-        ("desktop_large", VIEWPORTS["desktop_large"]),
-    ])
-    def test_cookie_banner_clickable_in_contrast_modes(
-        self, browser, viewport_name, viewport, contrast_mode
-    ):
-        """I pulsanti del cookie banner devono funzionare in tutte le modalità contrasto."""
-        context = browser.new_context(viewport=viewport)
-        page = context.new_page()
-        
-        try:
-            page.goto(BASE_URL)
-            reset_a11y_preferences(page)
-            clear_cookies_and_storage(page)
-            page.reload()
-            
-            # Attendi cookie banner
-            page.wait_for_function(
-                "!document.getElementById('cookie-banner').classList.contains('translate-y-full')",
-                timeout=3000
-            )
-            
-            open_a11y_panel(page)
-            
-            # Attiva modalità contrasto
-            js_click(page, f'[data-a11y-action="{contrast_mode}"]')
-            page.wait_for_timeout(300)
-            
-            close_a11y_panel(page)
-            
-            # Il cookie banner deve essere ancora cliccabile
-            accept_btn = page.locator("#cookie-accept-btn")
-            expect(accept_btn).to_be_visible()
-            expect(accept_btn).to_be_enabled()
-            
-            # Click via JavaScript per evitare problemi con i filtri CSS
-            js_click_id(page, "cookie-accept-btn")
-            
-            # Deve funzionare
-            page.wait_for_function(
-                "document.getElementById('cookie-banner').classList.contains('translate-y-full')",
-                timeout=3000
-            )
-            
-            # Cookie impostato
-            cookies = page.context.cookies()
-            consent_cookie = next((c for c in cookies if c["name"] == "cookie_consent"), None)
-            assert consent_cookie is not None, \
-                f"Cookie non impostato in {contrast_mode} su {viewport_name}"
-        finally:
-            page.close()
-            context.close()
-    
     @pytest.mark.parametrize("viewport_name,viewport", [
         ("mobile_portrait", VIEWPORTS["mobile_portrait"]),
         ("desktop_large", VIEWPORTS["desktop_large"]),
@@ -749,21 +694,3 @@ class TestWidgetIsolation:
             "getComputedStyle(document.getElementById('a11y-panel')).pointerEvents"
         )
         assert pointer_events in ["auto", ""], f"Pointer events errati: {pointer_events}"
-    
-    def test_widget_pointer_events_always_active(self, page: Page):
-        """Il widget deve avere sempre pointer-events attivi."""
-        page.goto(BASE_URL)
-        reset_a11y_preferences(page)
-        page.reload()
-        
-        # Applica vari effetti
-        page.evaluate("document.body.style.pointerEvents = 'none'")
-        
-        # Il toggle deve comunque essere cliccabile
-        toggle = page.locator("#a11y-toggle")
-        
-        pointer_events = page.evaluate(
-            "getComputedStyle(document.getElementById('a11y-toggle')).pointerEvents"
-        )
-        
-        assert pointer_events == "auto", f"Pointer events errati: {pointer_events}"

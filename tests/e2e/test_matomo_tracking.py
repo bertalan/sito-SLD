@@ -32,6 +32,13 @@ class TestMatomoTracking:
         
         page.on('request', capture_matomo_request)
     
+    @pytest.fixture
+    def matomo_on(self, setup):
+        """Senza indirizzo e numero del sito in Impostazioni Studio, Matomo non è nelle pagine."""
+        self.page.goto(self.base_url)
+        if not self.page.evaluate('typeof window.initMatomo === "function"'):
+            pytest.skip('Matomo è spento su questo sito')
+
     def accept_cookies(self):
         """Accetta tutti i cookie cliccando sul banner."""
         # Aspetta che il banner appaia
@@ -56,6 +63,7 @@ class TestMatomoTracking:
             'path': '/'
         }])
     
+    @pytest.mark.usefixtures('matomo_on')
     def test_matomo_script_loads_with_consent(self):
         """
         Verifica che lo script Matomo venga caricato quando l'utente accetta i cookie.
@@ -78,6 +86,7 @@ class TestMatomoTracking:
         print(f"matomoLoaded: {matomo_loaded}")
         assert matomo_loaded, "matomoLoaded dovrebbe essere true dopo l'accettazione cookie"
     
+    @pytest.mark.usefixtures('matomo_on')
     def test_matomo_paq_commands_queued(self):
         """
         Verifica che i comandi _paq vengano eseguiti correttamente.
@@ -106,6 +115,7 @@ class TestMatomoTracking:
         # Dopo il caricamento di matomo.js, _paq diventa un oggetto Matomo
         assert paq_type in ['array', 'matomo_object'], f"_paq dovrebbe essere array o oggetto Matomo, non {paq_type}"
     
+    @pytest.mark.usefixtures('matomo_on')
     def test_matomo_tracker_url_configured(self):
         """
         Verifica che il tracker URL sia configurato correttamente nel DOM.
@@ -125,6 +135,7 @@ class TestMatomoTracking:
         if set_dnt_pos > 0 and track_pv_pos > 0:
             assert set_dnt_pos < track_pv_pos, "setDoNotTrack deve venire prima di trackPageView"
     
+    @pytest.mark.usefixtures('matomo_on')
     def test_matomo_noscript_fallback_present(self):
         """
         Verifica che il fallback noscript sia presente per utenti senza JS.
