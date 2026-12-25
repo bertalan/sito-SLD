@@ -55,12 +55,12 @@ def test_install_writes_the_env_file_and_waits_for_the_mail(tmp_path):
 
 
 def test_install_keeps_a_complete_env_file(tmp_path):
-    (tmp_path / '.env').write_text('EMAIL_HOST=smtp.bianchi.org\nDEFAULT_FROM_EMAIL=Studio <info@bianchi.org>\n')
+    (tmp_path / '.env').write_text('EMAIL_HOST=smtp.bianchi.example.org\nDEFAULT_FROM_EMAIL=Studio <info@bianchi.example.org>\n')
 
     result = install('chown() { :; }; APP_DIR=$2; install_env_file', tmp_path)
 
     assert result.returncode == 0, result.stdout
-    assert 'smtp.bianchi.org' in (tmp_path / '.env').read_text()
+    assert 'smtp.bianchi.example.org' in (tmp_path / '.env').read_text()
 
 
 @pytest.mark.parametrize('service, accepted', [
@@ -68,7 +68,7 @@ def test_install_keeps_a_complete_env_file(tmp_path):
     ('Environment="DJANGO_SETTINGS_MODULE=sld_project.settings.production"\n'
      'ExecStart=gunicorn --bind unix:/run/gunicorn_studio/sld.sock', True),
     # Come lo creava lo script fino alla versione 2.0.0
-    ('User=www\nExecStart=gunicorn --bind unix:/www/wwwroot/bianchi.org/gunicorn.sock', False),
+    ('User=www\nExecStart=gunicorn --bind unix:/www/wwwroot/bianchi.example.org/gunicorn.sock', False),
 ])
 def test_install_stops_before_changing_a_site_installed_differently(tmp_path, service, accepted):
     path = tmp_path / 'gunicorn_studio.service'
@@ -82,17 +82,17 @@ def test_install_stops_before_changing_a_site_installed_differently(tmp_path, se
 
 
 def test_nginx_example_is_ready_to_paste():
-    text = install('DOMAIN=bianchi.org; APP_DIR=/srv/bianchi; show_nginx_http; show_nginx_https').stdout
+    text = install('DOMAIN=bianchi.example.org; APP_DIR=/srv/bianchi; show_nginx_http; show_nginx_https').stdout
     assert 'PLACEHOLDER' not in text
     assert 'alias /srv/bianchi/static/;' in text
-    assert 'server_name bianchi.org;' in text
+    assert 'server_name bianchi.example.org;' in text
     assert 'client_max_body_size 25M;' in text
 
 
 # ── 2_verifiche.sh ──
 
 def check(code):
-    return bash(f'source "$1" bianchi.org; {code}', SCRIPTS / '2_verifiche.sh').stdout
+    return bash(f'source "$1" bianchi.example.org; {code}', SCRIPTS / '2_verifiche.sh').stdout
 
 
 def test_check_needs_a_domain():
@@ -108,7 +108,7 @@ def test_check_needs_a_domain():
 ])
 def test_page_title(html, expected):
     code = 'fetch() { CODE=200; }; HOME_BODY=$(echo "$2" | tr "\\n" " "); check_seo'
-    output = bash(f'source "$1" bianchi.org; {code}', SCRIPTS / '2_verifiche.sh', html).stdout
+    output = bash(f'source "$1" bianchi.example.org; {code}', SCRIPTS / '2_verifiche.sh', html).stdout
     assert expected in output
 
 
