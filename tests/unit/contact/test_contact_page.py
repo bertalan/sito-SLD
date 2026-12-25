@@ -1,6 +1,6 @@
 """La pagina contatti non mostra un form: non deve accettarne l'invio."""
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from wagtail.contrib.forms.models import FormSubmission
 
 from contact.models import ContactFormField, ContactPage
@@ -41,3 +41,7 @@ class ContactPagePostTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, '<form')
         self.assertEqual(self.client.head('/contatti/').status_code, 200)
+
+    @override_settings(BOOKING_SLOT_DURATION=45)
+    def test_consultation_length_is_the_configured_one(self):
+        self.assertContains(self.client.get('/contatti/'), 'Consulenza legale di 45 minuti')

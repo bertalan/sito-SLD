@@ -1,5 +1,6 @@
 from http import HTTPMethod
 
+from django.conf import settings
 from django.db import models
 from modelcluster.fields import ParentalKey
 from wagtail.models import Page
@@ -38,6 +39,9 @@ class ContactPage(AbstractEmailForm):
         ], heading="Email"),
     ]
     
+    def get_context(self, request, *args, **kwargs):
+        return super().get_context(request, *args, **kwargs) | {'slot_duration': settings.BOOKING_SLOT_DURATION}
+
     class Meta:
         verbose_name = "Pagina Contatti"
 

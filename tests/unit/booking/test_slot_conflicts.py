@@ -3,12 +3,13 @@ Uno slot, una prenotazione: gli stati che lo liberano, i conflitti e le
 richieste contemporanee.
 """
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import time, timedelta
 from threading import Barrier, BrokenBarrierError
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
@@ -53,6 +54,26 @@ class SlotConstraintTest(TestCase):
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     AppointmentFactory(date=FREE_MONDAY)
                 appointment.delete()
+
+
+class OffGridBookingTest(TestCase):
+    """Dal pannello si può scegliere un orario a metà tra due slot: li occupa entrambi."""
+
+    def setUp(self):
+        AvailabilityRuleFactory(start_time=time(9), end_time=time(12))
+        AppointmentFactory(date=FREE_MONDAY, time=time(10, 15))
+
+    def test_customers_cannot_choose_either_slot(self):
+        self.assertEqual(Appointment.get_available_slots(FREE_MONDAY),
+                         [time(9), time(9, 30), time(11), time(11, 30)])
+
+    def test_the_studio_cannot_add_an_overlapping_booking(self):
+        for start, slots, free in ((time(9, 45), 1, True), (time(9, 45), 2, False), (time(10, 30), 1, False),
+                                   (time(10, 45), 1, True)):
+            with self.subTest(start=start, slots=slots):
+                other = AppointmentFactory.build(date=FREE_MONDAY, time=start, slot_count=slots)
+                with nullcontext() if free else self.assertRaises(ValidationError):
+                    other.clean()
 
 
 class CheckoutConflictTest(LivePaymentTestCase):

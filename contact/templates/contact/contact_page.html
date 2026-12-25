@@ -63,7 +63,7 @@
                         Prenota un appuntamento
                     </h3>
                     <p class="text-brand-gray mb-6">
-                        Consulenza legale di 30 minuti in presenza presso lo studio{% if settings.sld_project.SiteSettings.city %} di {{ settings.sld_project.SiteSettings.city }}{% endif %} o in videochiamata.
+                        Consulenza legale di {{ slot_duration }} minuti in presenza presso lo studio{% if settings.sld_project.SiteSettings.city %} di {{ settings.sld_project.SiteSettings.city }}{% endif %} o in videochiamata.
                     </p>
                     <a href="/prenota/" class="inline-flex items-center gap-2 bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
                         <i data-lucide="calendar" class="w-5 h-5"></i>

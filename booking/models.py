@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -116,6 +117,12 @@ PAYMENT_LINK_MAX_AGE = timedelta(days=7)
 SLOT_TAKEN_MESSAGE = "Questo orario è già occupato da un'altra prenotazione."
 
 
+def _overlaps(period, busy_times):
+    """True se un periodo (inizio, fine) tocca uno degli impegni."""
+    start, end = period
+    return any(start < busy_end and busy_start < end for busy_start, busy_end in busy_times)
+
+
 def _payment_link_signer():
     return signing.TimestampSigner(salt='booking.payment_link')
 
@@ -155,11 +162,7 @@ class Appointment(ClusterableModel):
     # Data/ora appuntamento
     date = models.DateField("Data")
     time = models.TimeField("Ora")
-    slot_count = models.PositiveIntegerField(
-        "Numero slot", 
-        default=1, 
-        help_text="Numero di slot consecutivi da 30 minuti. Prezzo: €60 × numero slot."
-    )
+    slot_count = models.PositiveIntegerField("Numero slot", default=1)
     
     # Stato e pagamento
     status = models.CharField("Stato", max_length=20, choices=STATUS_CHOICES, default='pending')
@@ -206,7 +209,7 @@ class Appointment(ClusterableModel):
         MultiFieldPanel([
             FieldPanel('date'),
             FieldPanel('time'),
-            FieldPanel('slot_count'),
+            FieldPanel('slot_count', help_text=f"Slot consecutivi, di {settings.BOOKING_SLOT_DURATION} minuti l'uno"),
             FieldPanel('consultation_type'),
             FieldPanel('notes'),
         ], heading="Appuntamento"),
@@ -219,7 +222,7 @@ class Appointment(ClusterableModel):
             HelpPanel(content="""
                 <div style="background: #e8f5e9; border-left: 4px solid #4caf50; padding: 12px 16px; margin-top: 12px; border-radius: 4px;">
                     <strong style="color: #2e7d32;">💰 Calcolo Prezzo:</strong>
-                    <p style="margin: 8px 0 0 0;">Il prezzo totale dipende dal <strong>Numero slot</strong> (nella sezione Appuntamento): €60 × slot.</p>
+                    <p style="margin: 8px 0 0 0;">Il prezzo totale è quello di uno slot, scritto in <strong>Impostazioni Studio</strong>, moltiplicato per il <strong>Numero slot</strong> (nella sezione Appuntamento).</p>
                 </div>
                 <div style="background: #f0f4f8; border-left: 4px solid #007d7e; padding: 12px 16px; margin-top: 12px; border-radius: 4px;">
                     <strong style="color: #007d7e;">💡 Azioni disponibili nel menu "Salva":</strong>
@@ -268,7 +271,7 @@ class Appointment(ClusterableModel):
             return
         others = Appointment.objects.filter(
             date=self.date, status__in=SLOT_STATUSES).exclude(pk=self.pk).exclude(time=self.time)
-        if any(self.slot_times & other.slot_times for other in others):
+        if _overlaps(self.busy_time, [other.busy_time for other in others]):
             raise ValidationError(SLOT_TAKEN_MESSAGE)
     
     @property
@@ -315,17 +318,13 @@ class Appointment(ClusterableModel):
     @property
     def duration_minutes(self):
         """Durata totale in minuti."""
-        from django.conf import settings
-        slot_duration = getattr(settings, 'BOOKING_SLOT_DURATION', 30)
-        return self.slot_count * slot_duration
+        return self.slot_count * settings.BOOKING_SLOT_DURATION
     
     @property
-    def slot_times(self):
-        """Ore di inizio di tutti gli slot consecutivi dell'appuntamento."""
-        from django.conf import settings
-        slot_duration = getattr(settings, 'BOOKING_SLOT_DURATION', 30)
+    def busy_time(self):
+        """Inizio e fine, datetime nell'ora locale senza fuso."""
         start = datetime.combine(self.date, self.time)
-        return {(start + timedelta(minutes=slot_duration * i)).time() for i in range(self.slot_count)}
+        return start, start + timedelta(minutes=self.duration_minutes)
     
     @property
     def starts_at(self):
@@ -335,9 +334,7 @@ class Appointment(ClusterableModel):
     @property
     def end_time(self):
         """Orario di fine appuntamento."""
-        start_dt = datetime.combine(self.date, self.time)
-        end_dt = start_dt + timedelta(minutes=self.duration_minutes)
-        return end_dt.time()
+        return self.busy_time[1].time()
     
     @property
     def total_price_cents(self):
@@ -472,8 +469,6 @@ class Appointment(ClusterableModel):
     @classmethod
     def get_available_slots(cls, date):
         """Restituisce gli slot disponibili per una data."""
-        from django.conf import settings
-        
         # Blocca solo domenica (6)
         weekday = date.weekday()
         if weekday == 6:
@@ -487,33 +482,22 @@ class Appointment(ClusterableModel):
         if not rules.exists():
             return []
         
-        # Ottieni slot bloccati da Google Calendar
-        from .google_calendar import get_blocked_slots_from_google
-        google_blocked_slots = get_blocked_slots_from_google(date)
+        # Impegni di Google Calendar e appuntamenti, anche di più slot
+        from .google_calendar import get_busy_times_from_google
+        appointments = cls.objects.filter(date=date, status__in=SLOT_STATUSES).exclude(pk__in=cls.abandoned())
+        busy_times = get_busy_times_from_google(date) + [apt.busy_time for apt in appointments]
         
-        # Ottieni tutti gli slot occupati dagli appuntamenti (inclusi multi-slot)
-        booked_slots = set()
-        appointments = cls.objects.filter(date=date, status__in=SLOT_STATUSES)
-        for apt in appointments.exclude(pk__in=cls.abandoned()):
-            booked_slots |= apt.slot_times
-        
-        slot_duration = getattr(settings, 'BOOKING_SLOT_DURATION', 30)
+        slot_duration = timedelta(minutes=settings.BOOKING_SLOT_DURATION)
         slots = []
         
         for rule in rules:
             current_time = datetime.combine(date, rule.start_time)
             end_time = datetime.combine(date, rule.end_time)
             
-            while current_time + timedelta(minutes=slot_duration) <= end_time:
-                time_slot = current_time.time()
-                # Escludi slot già prenotati nel DB
-                is_booked = time_slot in booked_slots
-                # Escludi slot bloccati da Google Calendar
-                is_google_blocked = time_slot in google_blocked_slots
-                
-                if not is_booked and not is_google_blocked:
-                    slots.append(time_slot)
-                current_time += timedelta(minutes=slot_duration)
+            while current_time + slot_duration <= end_time:
+                if not _overlaps((current_time, current_time + slot_duration), busy_times):
+                    slots.append(current_time.time())
+                current_time += slot_duration
         
         return sorted(set(slots))
 

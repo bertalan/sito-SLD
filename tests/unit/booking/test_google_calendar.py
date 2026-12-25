@@ -10,9 +10,10 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from booking.google_calendar import sync_google_calendar_events
+from booking.google_calendar import fetch_calendar_events, sync_google_calendar_events
 from booking.middleware import sync_google_calendar_in_background
 from booking.models import Appointment, GoogleCalendarEvent
+from tests.factories import FREE_MONDAY, AvailabilityRuleFactory
 from tests.unit.booking.test_leads import LeadTestCase, payments_off
 
 SECRET = 'private-0123456789abcdef'
@@ -89,3 +90,44 @@ class SilentGoogleTest(LeadTestCase):
             sync_google_calendar_in_background()
 
         self.assertGreaterEqual(self.longest_wait(), 30)
+
+
+class BusyTimesTest(TestCase):
+    """Un impegno toglie tutti gli orari che tocca, qualunque sia la durata degli slot."""
+
+    def setUp(self):
+        cache.set('google_calendar_last_sync', True)  # niente rete
+        self.addCleanup(cache.clear)
+
+    def free(self, opening, closing, *event):
+        AvailabilityRuleFactory(start_time=opening, end_time=closing)
+        start, end = (timezone.make_aware(datetime.combine(FREE_MONDAY, moment)) for moment in event)
+        GoogleCalendarEvent.objects.create(
+            google_uid='uno', summary='App Rossi', start_datetime=start, end_datetime=end, synced_at=timezone.now())
+        return [f'{slot:%H:%M}' for slot in Appointment.get_available_slots(FREE_MONDAY)]
+
+    @override_settings(BOOKING_SLOT_DURATION=45)
+    def test_slots_of_another_length(self):
+        self.assertEqual(self.free(time(9), time(12), time(10), time(10, 30)), ['09:00', '10:30', '11:15'])
+
+    def test_opening_time_off_the_half_hour(self):
+        self.assertEqual(self.free(time(9, 15), time(11, 15), time(10), time(10, 30)), ['09:15', '10:45'])
+
+    def test_event_across_midnight(self):
+        AvailabilityRuleFactory(start_time=time(9), end_time=time(10, 30))
+        end = timezone.make_aware(datetime.combine(FREE_MONDAY, time(9, 40)))
+        GoogleCalendarEvent.objects.create(
+            google_uid='uno', summary='App Rossi', start_datetime=end - timedelta(days=1), end_datetime=end,
+            synced_at=timezone.now())
+
+        self.assertEqual(Appointment.get_available_slots(FREE_MONDAY), [time(10)])
+
+    @override_settings(GOOGLE_CALENDAR_ICAL_URL=ICAL_URL, BOOKING_SLOT_DURATION=45)
+    def test_event_without_end_lasts_one_slot(self):
+        ical = ('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:uno\r\nSUMMARY:App Rossi\r\n'
+                'DTSTART:20980106T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n')
+        with patch('requests.get') as google:
+            google.return_value.content = ical.encode()
+            [event] = fetch_calendar_events()
+
+        self.assertEqual(event['end'] - event['start'], timedelta(minutes=45))

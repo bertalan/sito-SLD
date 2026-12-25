@@ -71,8 +71,7 @@ def fetch_calendar_events(timeout=VISITOR_TIMEOUT):
                 elif not hasattr(end_dt, 'hour'):
                     end_dt = timezone.make_aware(datetime.combine(end_dt, datetime.min.time()))
             else:
-                # Default: 30 minuti
-                end_dt = start_dt + timedelta(minutes=30)
+                end_dt = start_dt + timedelta(minutes=settings.BOOKING_SLOT_DURATION)
             
             events.append({
                 'uid': uid,
@@ -156,40 +155,20 @@ def sync_google_calendar_events(force=False, timeout=VISITOR_TIMEOUT):
     return True
 
 
-def get_blocked_slots_from_google(target_date):
+def get_busy_times_from_google(target_date):
     """
-    Restituisce gli slot da 30 minuti bloccati da eventi Google Calendar per una data.
-    
-    Args:
-        target_date: date object
-        
+    Impegni di Google Calendar che toccano una data.
+
     Returns:
-        Set di time objects (inizio slot bloccati)
+        Lista di coppie (inizio, fine), datetime nell'ora locale senza fuso
     """
     from .models import GoogleCalendarEvent
-    
+
     # Sincronizza se necessario
     sync_google_calendar_events()
-    
-    # Trova eventi per la data richiesta
+
     events = GoogleCalendarEvent.objects.filter(
         start_datetime__date__lte=target_date,
         end_datetime__date__gte=target_date,
     )
-    
-    blocked_slots = set()
-    
-    for event in events:
-        # Converti in timezone locale
-        start = timezone.localtime(event.start_datetime)
-        end = timezone.localtime(event.end_datetime)
-        
-        # Trova tutti gli slot da 30 minuti coperti dall'evento
-        current = start.replace(minute=(start.minute // 30) * 30, second=0, microsecond=0)
-        
-        while current < end:
-            if current.date() == target_date:
-                blocked_slots.add(current.time())
-            current += timedelta(minutes=30)
-    
-    return blocked_slots
+    return [(timezone.make_naive(event.start_datetime), timezone.make_naive(event.end_datetime)) for event in events]

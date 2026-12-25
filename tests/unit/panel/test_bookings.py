@@ -88,8 +88,10 @@ class AppointmentFormTest(PanelMixin, LivePaymentTestCase):
     def test_panels_explain_the_payment_actions(self):
         page = self.open(edit_url(AppointmentFactory()))
 
-        for text in ('Dati Cliente', 'Calcolo Prezzo', 'Azioni disponibili nel menu', 'Dati Fatturazione'):
+        for text in ('Dati Cliente', 'Calcolo Prezzo', 'Azioni disponibili nel menu', 'Dati Fatturazione',
+                     "Slot consecutivi, di 30 minuti l'uno"):
             self.assertIn(text, page.text)
+        self.assertNotIn('€60', page.text)  # il prezzo si cambia in Impostazioni Studio
 
 
 class AvailabilityTest(PanelMixin, TestCase):
