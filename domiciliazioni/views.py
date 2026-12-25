@@ -261,7 +261,7 @@ Documenti allegati: {documents}
             subject=one_line(subject),
             body=body,
             from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[studio_inbox()],
+            to=[studio_inbox('domiciliazioni_email')],
             reply_to=[submission.email],
         )
         for attachment in attachments:

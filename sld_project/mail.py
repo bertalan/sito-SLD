@@ -37,21 +37,23 @@ def get_studio():
     return studio
 
 
-def studio_inbox():
+def studio_inbox(own_field=None):
     """
     L'indirizzo che riceve gli avvisi del sito, che i clienti non devono vedere: non è fra
-    i dati di get_studio(). Se manca non se ne usa un altro al suo posto.
+    i dati di get_studio(). `own_field` è il campo dedicato a quel tipo di avviso: se è vuoto
+    vale alert_email. L'email visibile ai clienti non si usa mai.
     """
     from sld_project.models import SiteSettings
 
-    alert_email = SiteSettings.get_current().alert_email
-    if not alert_email:
+    studio = SiteSettings.get_current()
+    address = (own_field and getattr(studio, own_field)) or studio.alert_email
+    if not address:
         error = ('Avvisi allo studio non inviati: manca "Email che riceve gli avvisi del sito" '
                  'in Impostazioni > Impostazioni Studio > Email')
         # Chi spedisce registra solo il tipo degli errori: il testo va scritto qui
         logger.error(error)
         raise ImproperlyConfigured(error)
-    return alert_email
+    return address
 
 
 def labelled(label, value):

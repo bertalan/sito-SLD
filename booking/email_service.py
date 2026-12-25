@@ -230,7 +230,7 @@ Il file calendario (.ics) è allegato a questa email.
         subject=subject,
         body=text_content,
         from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[studio_inbox()],
+        to=[studio_inbox('bookings_email')],
         reply_to=[appointment.email],  # Per rispondere direttamente al cliente
     )
     
@@ -503,7 +503,7 @@ annullala e rimborsala, dall'area di amministrazione del sito. Una prenotazione 
         subject=f"Pagamento da verificare: prenotazione n. {booking_number}",
         body=text_content,
         from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[studio_inbox()],
+        to=[studio_inbox('bookings_email')],
         reply_to=[appointment.email] if appointment else None,
     )
     
@@ -577,7 +577,7 @@ il pagamento online funziona.
         subject=subject,
         body=text_content,
         from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[studio_inbox()],
+        to=[studio_inbox('bookings_email')],
         reply_to=[appointment.email],
     )
     

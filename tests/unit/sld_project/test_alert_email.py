@@ -1,6 +1,9 @@
 """
 Impostazioni Studio, pannello Email: "Email visibile ai clienti" e "Email che riceve gli
 avvisi del sito" sono indipendenti. Nessuna delle due prende il posto dell'altra.
+
+Prenotazioni e domiciliazioni possono avere un indirizzo proprio: se è vuoto, l'avviso va
+a "Email che riceve gli avvisi del sito".
 """
 from importlib import import_module
 from io import StringIO
@@ -10,6 +13,7 @@ from django.apps import apps
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from wagtail.models import Site
@@ -25,6 +29,8 @@ from sld_project.tests import setup_wagtail_home
 from tests.factories import AppointmentFactory, DomiciliazioniSubmissionFactory, SiteSettingsFactory
 
 ALERTS, CONTACTS, SENDER = 'avvisi@interno.test', 'info@studio.test', 'sito@server.test'
+BOOKINGS, HEARINGS = 'prenotazioni@interno.test', 'udienze@interno.test'
+INTERNAL = (ALERTS, BOOKINGS, HEARINGS)
 CUSTOMER = 'cliente@esempio.test'
 
 
@@ -89,6 +95,19 @@ class RecipientTest(AlertEmailTestCase):
                     self.assertEqual(recipients.count([ALERTS]), 1)
                     self.assertLessEqual({address for r in recipients for address in r}, {ALERTS, CUSTOMER})
 
+    def test_bookings_and_hearings_can_have_their_own_address(self):
+        for bookings, hearings in ((BOOKINGS, HEARINGS), (BOOKINGS, ''), ('', HEARINGS)):
+            SiteSettingsFactory(alert_email=ALERTS, bookings_email=bookings, domiciliazioni_email=hearings)
+            own = {'domiciliazione': hearings, 'prova della posta': ''}
+            for name, send in self.senders().items():
+                with self.subTest(name, bookings=bookings, hearings=hearings):
+                    mail.outbox = []
+
+                    send()
+
+                    to_studio = [email.recipients() for email in mail.outbox if email.to != [CUSTOMER]]
+                    self.assertEqual(to_studio, [[own.get(name, bookings) or ALERTS]])
+
     def test_every_email_leaves_from_the_server_mailbox(self):
         SiteSettingsFactory(alert_email=ALERTS, email=CONTACTS)
 
@@ -107,11 +126,12 @@ class RecipientTest(AlertEmailTestCase):
 
 
 class PrivacyTest(AlertEmailTestCase):
-    """I clienti non vedono l'email degli avvisi, nemmeno se quella visibile manca."""
+    """I clienti non vedono gli indirizzi degli avvisi, nemmeno se l'email visibile manca."""
 
     def configurations(self):
         for contacts in (CONTACTS, ''):
-            SiteSettingsFactory(alert_email=ALERTS, email=contacts)
+            SiteSettingsFactory(alert_email=ALERTS, bookings_email=BOOKINGS, domiciliazioni_email=HEARINGS,
+                                email=contacts)
             yield contacts
 
     def test_emails(self):
@@ -122,7 +142,8 @@ class PrivacyTest(AlertEmailTestCase):
                     parts = [str(email.message()), email.body, *(a.content for a in email.alternatives),
                              *(a.content for a in email.attachments)]
                     for part in parts:
-                        self.assertNotIn(ALERTS, part)
+                        for address in INTERNAL:
+                            self.assertNotIn(address, part)
 
     def test_calendar_files(self):
         """Anche quelli dello studio, che può inoltrarli."""
@@ -140,7 +161,8 @@ class PrivacyTest(AlertEmailTestCase):
             self.assertEqual(len(files), 5)
             for content in files:
                 self.assertIn('BEGIN:VEVENT', content)
-                self.assertNotIn(ALERTS, content)
+                for address in INTERNAL:
+                    self.assertNotIn(address, content)
 
     def test_public_pages(self):
         home = setup_wagtail_home()
@@ -154,8 +176,9 @@ class PrivacyTest(AlertEmailTestCase):
                 with self.subTest(url, contacts=contacts):
                     content = self.client.get(url).content.decode()
                     self.assertTrue(content)
-                    self.assertNotIn(ALERTS, content)
-                    self.assertNotIn(b64encode(ALERTS), content)
+                    for address in INTERNAL:
+                        self.assertNotIn(address, content)
+                        self.assertNotIn(b64encode(address), content)
 
 
 class MissingAlertEmailTest(AlertEmailTestCase):
@@ -173,6 +196,16 @@ class MissingAlertEmailTest(AlertEmailTestCase):
 
                 self.assertEqual([email.recipients() for email in mail.outbox], [[CUSTOMER]])
                 self.assertIn('Impostazioni > Impostazioni Studio > Email', ' '.join(logs.output))
+
+    def test_own_address_is_enough(self):
+        SiteSettingsFactory(alert_email='', bookings_email=BOOKINGS, domiciliazioni_email=HEARINGS)
+        for name, address in (('prenotazione', BOOKINGS), ('domiciliazione', HEARINGS)):
+            with self.subTest(name):
+                mail.outbox = []
+
+                self.senders()[name]()
+
+                self.assertIn([address], [email.recipients() for email in mail.outbox])
 
     def test_mail_check_says_what_to_do(self):
         with self.assertLogs(level='ERROR'), self.assertRaisesMessage(CommandError, 'Impostazioni Studio'):
@@ -193,7 +226,9 @@ class AdminFormTest(TestCase):
         content = self.client.get(self.url).content.decode()
 
         parts = ['📧 Email', 'Email visibile ai clienti', 'name="email"', 'PEC visibile ai clienti',
-                 'name="email_pec"', 'Email che riceve gli avvisi del sito', 'name="alert_email"', 'name="phone"']
+                 'name="email_pec"', 'Email che riceve gli avvisi del sito', 'name="alert_email"',
+                 'Email per le prenotazioni', 'name="bookings_email"',
+                 'Email per le domiciliazioni', 'name="domiciliazioni_email"', 'name="phone"']
         positions = [content.index(part) for part in parts]
         self.assertEqual(positions, sorted(positions))
         # La posta si configura sul server: qui questi campi non avevano effetto
@@ -216,6 +251,18 @@ class AdminFormTest(TestCase):
                 self.assertEqual(list(response.context['form'].errors), ['alert_email'])
                 self.assertEqual(saved, ALERTS)
 
+    def test_own_addresses_are_optional(self):
+        for bookings, hearings in ((BOOKINGS, HEARINGS), ('', '')):
+            form = self.client.get(self.url).context['form']
+            data = {form.add_prefix(name): form[name].value() or '' for name in form.fields}
+
+            response = self.client.post(self.url, {
+                **data, 'bookings_email': bookings, 'domiciliazioni_email': hearings})
+
+            self.assertRedirects(response, self.url)
+            saved = SiteSettings.get_current()
+            self.assertEqual((saved.bookings_email, saved.domiciliazioni_email), (bookings, hearings))
+
 
 class AlertEmailMigrationTest(TestCase):
     """La migrazione 0020 copia una volta l'indirizzo che lo studio usa già."""
@@ -228,3 +275,19 @@ class AlertEmailMigrationTest(TestCase):
             migration.copy_contact_email(apps, None)
 
             self.assertEqual(SiteSettings.get_current().alert_email, contacts)
+
+
+class SeparateAddressColumnsTest(TestCase):
+
+    def test_previous_release_can_still_write_the_settings(self):
+        """Se si torna alla versione di prima, che non conosce le due colonne, il salvataggio funziona."""
+        new = ('bookings_email', 'domiciliazioni_email')
+        SiteSettingsFactory()
+        table = SiteSettings._meta.db_table
+        columns = ', '.join(connection.ops.quote_name(f.column) for f in SiteSettings._meta.concrete_fields
+                            if f.column not in new and not f.primary_key and f.column != 'site_id')
+        other = Site.objects.create(hostname='altro.test', root_page=Site.objects.get().root_page)
+        with connection.cursor() as cursor:
+            cursor.execute(f'INSERT INTO {table} (site_id, {columns}) SELECT %s, {columns} FROM {table}', [other.pk])
+        saved = SiteSettings.objects.get(site=other)
+        self.assertEqual([getattr(saved, name) for name in new], ['', ''])

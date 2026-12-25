@@ -65,7 +65,7 @@ class SiteSettings(BaseSiteSetting):
         help_text="Nome completo con titolo"
     )
     
-    # Email: ogni campo fa una cosa sola, nessuno prende il posto di un altro
+    # Email: ogni campo fa una cosa sola. Gli avvisi senza un indirizzo proprio vanno ad alert_email
     email = models.EmailField(
         "Email visibile ai clienti",
         default="",
@@ -82,8 +82,24 @@ class SiteSettings(BaseSiteSetting):
     alert_email = models.EmailField(
         "Email che riceve gli avvisi del sito",
         default="",
-        help_text="Qui arrivano le nuove prenotazioni, le richieste da ricontattare, i pagamenti da "
-                  "verificare e le domiciliazioni. I clienti non la vedono."
+        help_text="Riceve prenotazioni e domiciliazioni, se qui sotto non indichi un indirizzo diverso. "
+                  "I clienti non la vedono."
+    )
+    bookings_email = models.EmailField(
+        "Email per le prenotazioni",
+        default="",
+        db_default="",
+        blank=True,
+        help_text="Facoltativa. Riceve le nuove prenotazioni, le richieste da ricontattare e i pagamenti da "
+                  "verificare. Se è vuota, arrivano a «Email che riceve gli avvisi del sito»."
+    )
+    domiciliazioni_email = models.EmailField(
+        "Email per le domiciliazioni",
+        default="",
+        db_default="",
+        blank=True,
+        help_text="Facoltativa. Riceve le richieste di domiciliazione. "
+                  "Se è vuota, arrivano a «Email che riceve gli avvisi del sito»."
     )
 
     # Contatti
@@ -386,6 +402,8 @@ class SiteSettings(BaseSiteSetting):
             FieldPanel('email'),
             FieldPanel('email_pec'),
             FieldPanel('alert_email'),
+            FieldPanel('bookings_email'),
+            FieldPanel('domiciliazioni_email'),
         ], heading="📧 Email"),
         MultiFieldPanel([
             FieldPanel('phone'),

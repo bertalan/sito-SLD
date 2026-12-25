@@ -49,12 +49,14 @@ UPDATE sld_project_sitesettings SET
   matomo_url = '',
   matomo_site_id = '';
 
--- Manca nei backup presi prima del rilascio n. 2
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns
-             WHERE table_name = 'sld_project_sitesettings' AND column_name = 'alert_email') THEN
-    UPDATE sld_project_sitesettings SET alert_email = 'avvisi@stage.invalid';
-  END IF;
+-- Chi riceve gli avvisi. Nei backup più vecchi queste colonne mancano; quelle vuote restano vuote
+DO $$ DECLARE col text; BEGIN
+  FOR col IN SELECT column_name FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'sld_project_sitesettings'
+               AND column_name IN ('alert_email', 'bookings_email', 'domiciliazioni_email') LOOP
+    EXECUTE format('UPDATE sld_project_sitesettings SET %I = %L WHERE %I <> %L',
+                   col, col || '@stage.invalid', col, '');
+  END LOOP;
 END $$;
 UPDATE contact_contactpage
   SET to_address = 'studio@stage.invalid', from_address = 'studio@stage.invalid';
