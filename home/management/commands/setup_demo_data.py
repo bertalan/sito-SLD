@@ -14,7 +14,7 @@ class Command(BaseCommand):
         parser.add_argument(
             '--force',
             action='store_true',
-            help='Sovrascrive i dati esistenti',
+            help='Prosegue anche se la HomePage esiste: aggiunge ciò che manca, non sovrascrive',
         )
 
     def handle(self, *args, **options):
@@ -26,17 +26,17 @@ class Command(BaseCommand):
         # Verifica se la HomePage esiste già
         if HomePage.objects.exists() and not force:
             self.stdout.write(
-                self.style.WARNING('La HomePage esiste già. Usa --force per sovrascrivere.')
+                self.style.WARNING('La HomePage esiste già. Usa --force per aggiungere ciò che manca.')
             )
             return
         
         self.stdout.write('Creazione dati di esempio per Studio Legale...')
         
-        # 0. Crea SiteSettings
-        self._setup_site_settings()
-        
-        # 1. Crea/aggiorna HomePage
+        # 0. Crea la HomePage, e il Site se manca: le impostazioni sono legate a lui
         self._setup_homepage()
+        
+        # 1. Crea SiteSettings
+        self._setup_site_settings()
         
         # 2. Crea le aree di attività (ServiceArea)
         self._setup_service_areas()
@@ -63,19 +63,12 @@ class Command(BaseCommand):
         """Crea o aggiorna la HomePage."""
         from home.models import HomePage
         
-        root = Page.objects.get(slug='root')
-        
-        # Rimuovi la pagina di benvenuto di Wagtail se esiste
-        try:
-            welcome = Page.objects.get(slug='home', depth=2)
-            if not hasattr(welcome.specific, 'hero_line1'):
-                # È la pagina di benvenuto di Wagtail, non la nostra
-                site = Site.objects.filter(root_page=welcome).first()
-                welcome.delete()
-                Page.fix_tree()
-                root = Page.objects.get(slug='root')
-        except Page.DoesNotExist:
-            pass
+        # La pagina di benvenuto di Wagtail lascia il posto alla nostra. Si cancella solo dopo
+        # aver spostato il Site, altrimenti sparisce anche lui con le Impostazioni Studio
+        welcome = Page.objects.filter(slug='home', depth=2).not_type(HomePage).first()
+        if welcome:
+            welcome.slug = 'benvenuto'
+            welcome.save()
         
         # Crea la HomePage se non esiste
         if not HomePage.objects.filter(slug='home').exists():
@@ -94,20 +87,12 @@ class Command(BaseCommand):
                 <p>Con oltre 20 anni di esperienza, garantiamo professionalità, 
                 riservatezza e dedizione in ogni pratica.</p>""",
             )
-            root.add_child(instance=homepage)
+            Page.objects.get(slug='root').add_child(instance=homepage)
             
             # Configura il site
-            site = Site.objects.first()
-            if site:
-                site.root_page = homepage
-                site.save()
-            else:
-                Site.objects.create(
-                    hostname='localhost',
-                    port=80,
-                    root_page=homepage,
-                    is_default_site=True
-                )
+            Site.objects.update_or_create(is_default_site=True, defaults={'root_page': homepage})
+            if welcome:
+                welcome.delete()
             
             self.stdout.write(self.style.SUCCESS('  ✓ HomePage creata'))
         else:
@@ -135,7 +120,7 @@ class Command(BaseCommand):
             {
                 'name': 'Diritto Civile',
                 'slug': 'diritto-civile',
-                'icon': 'file-contract',
+                'icon': 'file-text',
                 'short_description': 'Contratti, responsabilità civile, risarcimento danni e recupero crediti.',
                 'order': 3,
             },
@@ -156,7 +141,7 @@ class Command(BaseCommand):
             {
                 'name': 'Tutela del Consumatore',
                 'slug': 'consumatori',
-                'icon': 'shield-alt',
+                'icon': 'shield',
                 'short_description': 'Pratiche commerciali scorrette, clausole vessatorie, garanzie.',
                 'order': 6,
             },
@@ -360,8 +345,7 @@ class Command(BaseCommand):
         
         site = Site.objects.filter(is_default_site=True).first()
         if not site:
-            # Se non c'è un site, verrà creato dopo con la homepage
-            self.stdout.write('  - Site non ancora creato, SiteSettings verrà configurato dopo')
+            self.stdout.write(self.style.WARNING('  - Nessun sito predefinito, Impostazioni Studio saltate'))
             return
         
         settings, created = SiteSettings.objects.get_or_create(site=site)
