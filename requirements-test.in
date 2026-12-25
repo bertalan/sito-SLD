@@ -2,9 +2,9 @@
 -r requirements.in
 -c requirements.txt
 
-pytest==8.3.4
-pytest-django==4.9.0
+pytest==9.2.0
+pytest-django==4.14.0
 pytest-xdist==3.9.0
 factory_boy==3.3.3  # Dati di prova: tests/factories.py
 wagtail-factories==4.5.0  # Pagine di prova: tests/factories.py
-pytest-playwright==0.6.2  # E2E testing for cookie banner & accessibility
+pytest-playwright==0.10.0  # E2E testing for cookie banner & accessibility
