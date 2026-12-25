@@ -234,7 +234,6 @@ def schema_org_jsonld(context):
             "@type": "Person",
             "name": studio.lawyer_name.replace('Avv. ', ''),
             "jobTitle": "Avvocato",
-            "email": studio.email,
             "telephone": studio.phone
         })
 
@@ -252,7 +251,6 @@ def schema_org_jsonld(context):
                 "url": site_url,
                 "logo": logo_url,
                 "image": logo_url,
-                "email": studio.email,
                 "telephone": studio.phone,
                 "priceRange": "€€",
                 "address": address,

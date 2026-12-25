@@ -250,6 +250,9 @@ PAYPAL_MODE = os.environ.get('PAYPAL_MODE') or 'off'
 PAYPAL_CLIENT_ID = os.environ.get('PAYPAL_CLIENT_ID', '')
 PAYPAL_CLIENT_SECRET = os.environ.get('PAYPAL_CLIENT_SECRET', '')
 
+# Un modulo rimasto aperto troppo a lungo: la pagina 403 del sito invece di quella inglese di Django
+CSRF_FAILURE_VIEW = "sld_project.views.custom_403_view"
+
 # Booking settings (from .env)
 BOOKING_SLOT_DURATION = int(os.environ.get('BOOKING_SLOT_DURATION', 30))  # minutes
 # Il prezzo si scrive in Impostazioni Studio

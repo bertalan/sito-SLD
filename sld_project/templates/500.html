@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% load seo_tags %}<!DOCTYPE html>
 {# In bianco e nero: il database può essere giù e i colori stanno lì #}
 <html lang="it" dir="ltr">
     <head>
@@ -28,23 +28,26 @@
                 </a>
             </div>
             
+            {% if studio_email %}
             <!-- Segnalazione errore -->
             <div class="mt-8 pt-8 border-t border-neutral-200">
                 <p class="text-neutral-600 text-sm mb-4">
                     Aiutaci a risolvere il problema segnalandoci l'errore:
                 </p>
                 <a href="#" id="report-error" 
-                   data-email="info@studiolegaledonofrio.it"
+                   data-email="{{ studio_email|b64encode }}"
                    class="inline-flex items-center text-black underline hover:text-neutral-600 font-medium transition-colors">
                     <i data-lucide="mail" class="w-4 h-4 mr-2"></i>
                     Segnala questo errore via email
                 </a>
             </div>
+            {% endif %}
         </div>
         
         <script>
             lucide.createIcons();
             
+            {% if studio_email %}
             document.getElementById('report-error').addEventListener('click', function(e) {
                 e.preventDefault();
                 
@@ -79,9 +82,10 @@
                     'Cordiali saluti'
                 );
                 
-                var email = this.dataset.email || 'info@studiolegale.it';
+                var email = atob(this.dataset.email);
                 window.location.href = 'mailto:' + email + '?subject=' + subject + '&body=' + body;
             });
+            {% endif %}
         </script>
     </body>
 </html>

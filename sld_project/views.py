@@ -89,12 +89,17 @@ def custom_404_view(request, exception=None):
     }, status=404)
 
 
-def custom_403_view(request, exception=None):
+def _error_page(request, status):
+    # get_current non solleva errori: senza database l'email manca e il link non compare
+    return render(request, f"{status}.html", {"studio_email": SiteSettings.get_current().email}, status=status)
+
+
+def custom_403_view(request, exception=None, reason=""):
     """
     View personalizzata per la pagina 403 (Forbidden).
-    Usata per errori CSRF, permessi insufficienti, ecc.
+    Per i permessi Django passa exception, per gli errori CSRF (CSRF_FAILURE_VIEW) reason.
     """
-    return render(request, "403.html", status=403)
+    return _error_page(request, 403)
 
 
 def custom_500_view(request):
@@ -102,7 +107,7 @@ def custom_500_view(request):
     View personalizzata per la pagina 500 (Internal Server Error).
     Nota: non riceve exception, viene chiamata direttamente da Django.
     """
-    return render(request, "500.html", status=500)
+    return _error_page(request, 500)
 
 
 def legacy_redirect_view(request, path=''):

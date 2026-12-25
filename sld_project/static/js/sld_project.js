@@ -45,7 +45,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 /**
  * Helper per generare email codificate (per sviluppatori)
- * Usare in console: encodeEmail('info@studiolegaledonofrio.it')
+ * Usare in console: encodeEmail('info@example.com')
  */
 function encodeEmail(email) {
     return btoa(email);

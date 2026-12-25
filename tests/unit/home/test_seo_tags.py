@@ -107,6 +107,13 @@ class SchemaOrgStudioDataTest(TestCase):
         for field in ('address', 'geo', 'telephone'):
             self.assertNotIn(field, service['location'][0])
 
+    def test_email_is_not_published(self):
+        """Nelle pagine l'email è nascosta ai programmi che le raccolgono: qui sarebbe in chiaro."""
+        self.fill(email='info@bianchi.example.com', lawyer_name='Avv. Anna Bianchi', phone='0832 000000')
+
+        self.assertNotIn('@bianchi', self.render())
+        self.assertEqual(self.legal_service()['employee']['telephone'], '0832 000000')
+
     def test_missing_coordinates_keep_the_real_data(self):
         """Senza coordinate si omettono solo quelle: gli altri dati restano veri."""
         self.fill(studio_name="Studio Legale Bianchi", lawyer_name='Avv. Anna Bianchi',
@@ -117,7 +124,6 @@ class SchemaOrgStudioDataTest(TestCase):
 
         self.assertEqual(service['name'], 'Studio Legale Bianchi')
         self.assertEqual(service['employee']['name'], 'Anna Bianchi')
-        self.assertEqual(service['email'], 'info@bianchi.example.com')
         self.assertEqual(service['telephone'], '+39 0832 111111')
         self.assertEqual(service['address'], {
             '@type': 'PostalAddress',
