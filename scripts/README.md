@@ -63,6 +63,8 @@ Il codice resta di root. Il sito gira come `www` con aaPanel, altrimenti come `w
 
 Si può rilanciare quando si vuole: scarica il codice nuovo, applica le migrazioni e riavvia il servizio. Non cambia `.env`, amministratori e servizio già presenti. Se sul server ci sono modifiche che il nuovo codice sovrascriverebbe, si ferma senza toccarle.
 
+Si ferma subito, senza cambiare niente, anche se il servizio `gunicorn_studio` è stato creato dalla versione 2.0.0 o precedente: quel sito si aggiorna a mano, come spiegato in [UPGRADE.md](../UPGRADE.md).
+
 ---
 
 ## 2️⃣ 2_verifiche.sh - Verifica Produzione

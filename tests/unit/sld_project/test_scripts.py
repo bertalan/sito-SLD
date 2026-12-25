@@ -63,6 +63,24 @@ def test_install_keeps_a_complete_env_file(tmp_path):
     assert 'smtp.bianchi.org' in (tmp_path / '.env').read_text()
 
 
+@pytest.mark.parametrize('service, accepted', [
+    (None, True),
+    ('Environment="DJANGO_SETTINGS_MODULE=sld_project.settings.production"\n'
+     'ExecStart=gunicorn --bind unix:/run/gunicorn_studio/sld.sock', True),
+    # Come lo creava lo script fino alla versione 2.0.0
+    ('User=www\nExecStart=gunicorn --bind unix:/www/wwwroot/bianchi.org/gunicorn.sock', False),
+])
+def test_install_stops_before_changing_a_site_installed_differently(tmp_path, service, accepted):
+    path = tmp_path / 'gunicorn_studio.service'
+    if service:
+        path.write_text(service)
+
+    result = install('SERVICE_FILE=$2; check_service; echo prosegue', path)
+
+    assert ('prosegue' in result.stdout) == accepted
+    assert result.returncode == (0 if accepted else 1)
+
+
 def test_nginx_example_is_ready_to_paste():
     text = install('DOMAIN=bianchi.org; APP_DIR=/srv/bianchi; show_nginx_http; show_nginx_https').stdout
     assert 'PLACEHOLDER' not in text

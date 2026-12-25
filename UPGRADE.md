@@ -133,7 +133,7 @@ python manage.py collectstatic --noinput
 sudo systemctl restart gunicorn_studio   # il nome del tuo servizio
 ```
 
-Se il sito è stato installato con `scripts/1_install.sh`, basta rilanciare lo script: fa gli stessi passi. Se il servizio è stato creato prima di dicembre 2026, controlla che in `/etc/systemd/system/gunicorn_studio.service` ci sia `Environment="DJANGO_SETTINGS_MODULE=sld_project.settings.production"`: lo script di allora non la scriveva e il sito girava in modalità di sviluppo.
+Se il sito è stato installato con `scripts/1_install.sh` successivo alla versione 2.0.0, basta rilanciare lo script: fa gli stessi passi. Con la versione di prima lo script si ferma senza cambiare niente e l'aggiornamento si fa a mano. In quel caso controlla che in `/etc/systemd/system/gunicorn_studio.service` ci sia `Environment="DJANGO_SETTINGS_MODULE=sld_project.settings.production"`: lo script di allora non la scriveva e il sito girava in modalità di sviluppo.
 
 ### Tornare da Wagtail 8.1 a 6.4
 

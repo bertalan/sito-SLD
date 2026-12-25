@@ -104,6 +104,18 @@ check_root() {
     fi
 }
 
+# Un servizio di altro tipo può dipendere da permessi e socket che lo script cambierebbe:
+# ci si ferma prima di toccare qualcosa, altrimenti il sito non ripartirebbe
+check_service() {
+    [ -f "$SERVICE_FILE" ] || return 0
+    if ! grep -q "$SETTINGS" "$SERVICE_FILE" || ! grep -q "$SOCKET" "$SERVICE_FILE"; then
+        log_error "Il sito non è stato installato con questa versione dello script: non ho cambiato niente"
+        echo "  $SERVICE_FILE non usa $SETTINGS e $SOCKET"
+        echo "  Aggiorna il sito a mano: vedi UPGRADE.md, Migrazioni Database"
+        exit 1
+    fi
+}
+
 check_prerequisites() {
     log_step "PRE" "Verifica prerequisiti..."
 
@@ -291,8 +303,6 @@ install_gunicorn_service() {
 
     if [ -f "$SERVICE_FILE" ]; then
         log_info "Servizio già configurato, resta com'è: $SERVICE_FILE"
-        grep -q "$SETTINGS" "$SERVICE_FILE" ||
-            log_warn "Il servizio non usa $SETTINGS: il sito parte in modalità di sviluppo"
     else
         cat > "$SERVICE_FILE" << EOF
 [Unit]
@@ -318,7 +328,6 @@ EOF
     systemctl restart "$SERVICE_NAME"
 
     # Il sito risponde davvero? Senza passare da Nginx, che può non essere ancora pronto
-    grep -q "$SOCKET" "$SERVICE_FILE" || return 0
     local status
     for _ in {1..30}; do
         status=$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOCKET" \
@@ -474,6 +483,7 @@ main() {
     fi
 
     log_header "CONTROLLI"
+    check_service
     check_prerequisites
 
     log_header "INSTALLAZIONE"
