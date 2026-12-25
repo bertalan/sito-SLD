@@ -1,4 +1,5 @@
 from wagtail import hooks
+from wagtail.admin.auth import any_permission_required, permission_required
 from wagtail.admin.menu import MenuItem, Menu, SubmenuMenuItem
 from wagtail.admin.ui.tables import Column, StatusTagColumn
 from wagtail.snippets.models import register_snippet
@@ -8,18 +9,26 @@ from wagtail.log_actions import log as wagtail_log, registry as log_registry, Lo
 from django.urls import reverse, path
 from django.views.generic import TemplateView
 from django.views import View
+from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.html import format_html
-from django.conf import settings
+from django.utils.http import content_disposition_header
 
 # Importa le bulk actions per registrarle con Wagtail
 from . import wagtail_bulk_actions  # noqa: F401
 from datetime import timedelta, datetime
 import json
 
-from .models import Appointment, AvailabilityRule, BlockedDate, GoogleCalendarEvent
+from sld_project.mail import get_studio, one_line
+from sld_project.private_files import PrivateFileView
+from .models import Appointment, AppointmentAttachment, AvailabilityRule, BlockedDate, GoogleCalendarEvent
+from .payment_config import payment_config
+
+# Chi ha solo l'accesso al pannello non vede i dati dei clienti e non tocca i pagamenti
+can_look = any_permission_required('booking.view_appointment', 'booking.change_appointment')
+can_edit = permission_required('booking.change_appointment')
 
 
 # Formatter per azione rimborso con dettagli
@@ -34,7 +43,8 @@ class RefundLogFormatter(LogFormatter):
         method = data.get('method', '?')
         consultation_type = data.get('consultation_type', '')
         client = data.get('client', '')
-        return f'💰 Rimborso di €{amount} per {client} ({consultation_type}) - Metodo: {method} - ID: {refund_id}'
+        kind = 'Rimborso simulato (demo)' if data.get('simulated') else '💰 Rimborso'
+        return f'{kind} di €{amount} per {client} ({consultation_type}) - Metodo: {method} - ID: {refund_id}'
 
 
 # Formatter per azione invio link con dettagli
@@ -50,6 +60,13 @@ class SendPaymentLinkLogFormatter(LogFormatter):
         price = data.get('price', '?')
         client = data.get('client', '')
         return f'📧 Link inviato a {email} per {client} ({consultation_type}) - €{price} - Metodo: {method}'
+
+
+# Come il calendario mostra le prenotazioni, per stato: tipo ed etichetta
+CALENDAR_TYPES = {
+    'lead': ('lead', 'Da ricontattare'),
+    'pending': ('pending', 'Attesa'),
+}
 
 
 class CalendarAdminView(WagtailAdminTemplateMixin, TemplateView):
@@ -87,18 +104,18 @@ class CalendarAdminView(WagtailAdminTemplateMixin, TemplateView):
                 'allDay': False,
             })
         
-        # Prenotazioni online (confermate e pending)
+        # Prenotazioni online e richieste da ricontattare
         appointments = Appointment.objects.filter(
             date__gte=today,
             date__lte=today + timedelta(days=60)
         ).exclude(status='cancelled')
         
         for appt in appointments:
-            event_type = 'pending' if appt.status == 'pending' else 'booking'
+            event_type, _ = CALENDAR_TYPES.get(appt.status, ('booking', 'Online'))
             start_dt = timezone.make_aware(
                 timezone.datetime.combine(appt.date, appt.time)
             )
-            end_dt = start_dt + timedelta(minutes=30)
+            end_dt = start_dt + timedelta(minutes=appt.duration_minutes)
             
             calendar_events.append({
                 'id': f'booking-{appt.id}',
@@ -129,8 +146,7 @@ class CalendarAdminView(WagtailAdminTemplateMixin, TemplateView):
         
         # Booking events
         for appt in appointments.order_by('date', 'time')[:20]:
-            event_type = 'pending' if appt.status == 'pending' else 'booking'
-            type_label = 'Attesa' if appt.status == 'pending' else 'Online'
+            event_type, type_label = CALENDAR_TYPES.get(appt.status, ('booking', 'Online'))
             
             upcoming_events.append({
                 'date': appt.date,
@@ -158,9 +174,9 @@ class CalendarAdminView(WagtailAdminTemplateMixin, TemplateView):
 def register_calendar_url():
     """Registra URL per la vista calendario."""
     return [
-        path('calendario/', CalendarAdminView.as_view(), name='booking_calendar'),
-        path('calendario/verifica-allineamento/', AllineamentoView.as_view(), name='booking_alignment_check'),
-        path('calendario/download-ics/<int:appointment_id>/', DownloadAppointmentICSView.as_view(), name='booking_download_ics'),
+        path('calendario/', can_look(CalendarAdminView.as_view()), name='booking_calendar'),
+        path('calendario/verifica-allineamento/', can_look(AllineamentoView.as_view()), name='booking_alignment_check'),
+        path('calendario/download-ics/<int:appointment_id>/', can_look(DownloadAppointmentICSView.as_view()), name='booking_download_ics'),
     ]
 
 
@@ -174,8 +190,8 @@ class AllineamentoView(WagtailAdminTemplateMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         
         # Forza sincronizzazione (ignora cache)
-        from .google_calendar import sync_google_calendar_events
-        sync_google_calendar_events(force=True)
+        from .google_calendar import BACKGROUND_TIMEOUT, sync_google_calendar_events
+        sync_google_calendar_events(force=True, timeout=BACKGROUND_TIMEOUT)
         
         now = timezone.now()
         today = now.date()
@@ -271,22 +287,19 @@ Stato: {appointment.get_status_display()}"""
         
         event.add('description', description)
         
-        # Luogo (se configurato)
-        studio_address = getattr(settings, 'STUDIO_ADDRESS', '')
-        if studio_address:
-            event.add('location', studio_address)
-        
-        # Organizzatore
-        studio_email = getattr(settings, 'STUDIO_EMAIL', '')
-        if studio_email:
-            event.add('organizer', f'mailto:{studio_email}')
+        # Luogo e organizzatore, se compilati in Impostazioni Studio
+        studio = get_studio()
+        if studio['address']:
+            event.add('location', studio['address'])
+        if studio['email']:
+            event.add('organizer', f"mailto:{studio['email']}")
         
         cal.add_component(event)
         
         # Genera risposta
         response = HttpResponse(cal.to_ical(), content_type='text/calendar')
         filename = f"appuntamento_{appointment.date}_{appointment.first_name}_{appointment.last_name}.ics"
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Content-Disposition'] = content_disposition_header(True, one_line(filename))
         
         return response
 
@@ -307,7 +320,10 @@ class AppointmentViewSet(SnippetViewSet):
     menu_label = "Appuntamenti"
     menu_order = 100
     add_to_admin_menu = False
-    list_display = ['first_name', 'last_name', 'date', 'time', AllegatiColumn("allegati", label="📎 Allegati"), 'status', 'created_at']
+    list_display = [
+        'first_name', 'last_name', 'date', 'time', AllegatiColumn("allegati", label="📎 Allegati"),
+        Column("status", label="Stato", accessor="get_status_display", sort_key="status"), 'created_at',
+    ]
     list_filter = ['status', 'date', 'consultation_type']
     search_fields = ['first_name', 'last_name', 'email']
     ordering = ['-date', '-time']
@@ -315,6 +331,17 @@ class AppointmentViewSet(SnippetViewSet):
 
 # Registra il ViewSet personalizzato
 register_snippet(AppointmentViewSet)
+
+
+@hooks.register('register_admin_urls')
+def register_attachment_url():
+    """Registra l'URL per scaricare gli allegati."""
+    return [
+        path('booking/attachment/<int:pk>/', PrivateFileView.as_view(
+            model=AppointmentAttachment,
+            permissions=['booking.view_appointment', 'booking.change_appointment'],
+        ), name='booking_appointmentattachment_file'),
+    ]
 
 
 class StatoRegolaColumn(Column):
@@ -418,6 +445,7 @@ def register_booking_menu():
 
 # =============================================================================
 # VIEW PER AZIONI PAGAMENTO (Rimborso e Invio Link)
+# Wagtail mostra i messaggi senza escape: i testi che vengono da fuori passano da format_html
 # =============================================================================
 
 class RefundPaymentView(WagtailAdminTemplateMixin, View):
@@ -447,6 +475,7 @@ class RefundPaymentView(WagtailAdminTemplateMixin, View):
             'num1': num1,
             'num2': num2,
             'expected_result': num1 + num2,
+            'is_demo_mode': payment_config.is_demo_mode,
         })
     
     def post(self, request, appointment_id):
@@ -477,7 +506,12 @@ class RefundPaymentView(WagtailAdminTemplateMixin, View):
         result = ps.refund_payment(appointment)
         if result.get('success'):
             refund_id = result.get('refund_id')
-            messages.success(request, f"Rimborso effettuato con successo! ID: {refund_id}")
+            simulated = result.get('simulated', False)
+            if simulated:
+                messages.warning(request, "Rimborso simulato (modalità demo): nessun denaro è stato restituito "
+                                          "e il cliente non ha ricevuto email.")
+            else:
+                messages.success(request, format_html("Rimborso effettuato con successo! ID: {}", refund_id))
             
             # Audit log in Wagtail history
             wagtail_log(
@@ -487,6 +521,7 @@ class RefundPaymentView(WagtailAdminTemplateMixin, View):
                 data={
                     'amount': str(appointment.amount_paid),
                     'refund_id': refund_id,
+                    'simulated': simulated,
                     'method': appointment.get_payment_method_display(),
                     'consultation_type': appointment.get_consultation_type_display(),
                     'client': f'{appointment.first_name} {appointment.last_name}',
@@ -494,10 +529,11 @@ class RefundPaymentView(WagtailAdminTemplateMixin, View):
             )
             
             # Invia email di notifica rimborso al cliente
-            from . import email_service
-            email_service.send_refund_notification(appointment, refund_id)
+            if not simulated:
+                from . import email_service
+                email_service.send_refund_notification(appointment, refund_id)
         else:
-            messages.error(request, f"Errore nel rimborso: {result.get('error')}")
+            messages.error(request, format_html("Errore nel rimborso: {}", result.get('error')))
         
         return HttpResponseRedirect(
             reverse('wagtailsnippets_booking_appointment:edit', args=[appointment.pk])
@@ -509,15 +545,27 @@ class SendPaymentLinkView(WagtailAdminTemplateMixin, View):
     
     page_title = "Invia Link Pagamento"
     
+    def _refusal(self, appointment):
+        """Perché non si può inviare il link, o None."""
+        if not appointment.can_send_payment_link:
+            return "Non è possibile inviare il link per questo appuntamento."
+        if appointment.starts_at <= timezone.now():
+            return "L'appuntamento è già passato: cambia la data prima di inviare il link."
+        if not payment_config.any_payment_enabled:
+            return ("Il pagamento online è spento nella configurazione del sito (PayPal e Stripe): il cliente "
+                    "non potrebbe pagare, quindi il link non si può inviare. Accordati con lui per telefono o email.")
+        return None
+    
     def get(self, request, appointment_id):
         """Mostra form per invio link con captcha."""
         import random
         
         appointment = get_object_or_404(Appointment, id=appointment_id)
         
-        if not appointment.can_send_payment_link:
+        refusal = self._refusal(appointment)
+        if refusal:
             from django.contrib import messages
-            messages.error(request, "Non è possibile inviare il link per questo appuntamento.")
+            messages.error(request, refusal)
             return HttpResponseRedirect(
                 reverse('wagtailsnippets_booking_appointment:edit', args=[appointment.pk])
             )
@@ -529,12 +577,13 @@ class SendPaymentLinkView(WagtailAdminTemplateMixin, View):
         return render(request, 'booking/admin/send_payment_link.html', {
             'appointment': appointment,
             'payment_methods': [
-                ('stripe', 'Carta di credito (Stripe)'),
-                ('paypal', 'PayPal'),
+                (value, label) for value, label in Appointment.PAYMENT_METHOD_CHOICES
+                if value in payment_config.enabled_methods
             ],
             'num1': num1,
             'num2': num2,
             'expected_result': num1 + num2,
+            'is_demo_mode': payment_config.is_demo_mode,
         })
     
     def post(self, request, appointment_id):
@@ -545,8 +594,9 @@ class SendPaymentLinkView(WagtailAdminTemplateMixin, View):
         
         appointment = get_object_or_404(Appointment, id=appointment_id)
         
-        if not appointment.can_send_payment_link:
-            messages.error(request, "Non è possibile inviare il link per questo appuntamento.")
+        refusal = self._refusal(appointment)
+        if refusal:
+            messages.error(request, refusal)
             return HttpResponseRedirect(
                 reverse('wagtailsnippets_booking_appointment:edit', args=[appointment.pk])
             )
@@ -566,6 +616,9 @@ class SendPaymentLinkView(WagtailAdminTemplateMixin, View):
         new_method = request.POST.get('payment_method')
         if new_method in ['stripe', 'paypal']:
             appointment.payment_method = new_method
+        if appointment.payment_method not in payment_config.enabled_methods:
+            messages.error(request, "Scegli un metodo di pagamento attivo.")
+            return HttpResponseRedirect(reverse('booking_send_payment_link', args=[appointment.pk]))
         
         # Genera token se non esiste
         if not appointment.payment_token:
@@ -573,10 +626,27 @@ class SendPaymentLinkView(WagtailAdminTemplateMixin, View):
         
         appointment.save()
         
+        # Il link si paga solo da una prenotazione in attesa, che occupa lo slot
+        was_lead = appointment.status == 'lead'
+        if was_lead:
+            try:
+                appointment.reserve_slot()
+            except ValidationError as e:
+                messages.error(request, f"Link non inviato. {e.messages[0]} Concorda un altro orario con il cliente.")
+                return HttpResponseRedirect(
+                    reverse('wagtailsnippets_booking_appointment:edit', args=[appointment.pk])
+                )
+        
         # Invia email con link
         result = ps.send_payment_link(appointment, request)
+        if was_lead and not result:
+            appointment.status = 'lead'
+            appointment.save(update_fields=['status'])
         if result:
-            messages.success(request, f"Link di pagamento inviato a {appointment.email}!")
+            expiry = timezone.localtime(appointment.payment_link_expiry)
+            messages.success(request, format_html(
+                "Link di pagamento inviato a {}, valido fino al {}.",
+                appointment.email, f'{expiry:%d/%m/%Y alle %H:%M}'))
             
             # Audit log in Wagtail history
             wagtail_log(
@@ -607,8 +677,8 @@ from django.http import HttpResponseRedirect
 def register_payment_action_urls():
     """Registra URL per azioni pagamento."""
     return [
-        path('booking/refund/<int:appointment_id>/', RefundPaymentView.as_view(), name='booking_refund'),
-        path('booking/send-payment-link/<int:appointment_id>/', SendPaymentLinkView.as_view(), name='booking_send_payment_link'),
+        path('booking/refund/<int:appointment_id>/', can_edit(RefundPaymentView.as_view()), name='booking_refund'),
+        path('booking/send-payment-link/<int:appointment_id>/', can_edit(SendPaymentLinkView.as_view()), name='booking_send_payment_link'),
     ]
 
 
@@ -649,6 +719,13 @@ class SendPaymentLinkActionItem(ActionMenuItem):
         if instance:
             return reverse('booking_send_payment_link', args=[instance.pk])
         return '#'
+
+
+@hooks.register('after_create_snippet')
+@hooks.register('after_edit_snippet')
+def keep_booking_saved_by_the_studio(request, instance):
+    if isinstance(instance, Appointment):
+        instance.keep_for_the_studio()
 
 
 @hooks.register('construct_snippet_action_menu')

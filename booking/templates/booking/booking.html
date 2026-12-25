@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load wagtailcore_tags %}
+{% load static wagtailcore_tags %}
 
 {% block title %}Prenota una Consulenza{% endblock %}
 
 {% block content %}
 {% if is_demo_mode %}
 <!-- Banner modalità demo -->
-<div class="fixed top-0 left-0 right-0 z-50 bg-yellow-400 text-yellow-900 text-center py-2 text-sm font-bold uppercase tracking-wider">
+<div id="demo-banner" class="fixed top-0 left-0 right-0 z-50 bg-yellow-400 text-yellow-900 text-center py-2 text-sm font-bold uppercase tracking-wider">
     <i data-lucide="alert-triangle" class="inline w-4 h-4 mr-2"></i>
     Modalità Demo - I pagamenti sono simulati
 </div>
@@ -33,31 +33,34 @@
                     <i data-lucide="calendar" class="inline w-5 h-5 text-brand-accent mr-2"></i>
                     Seleziona data e orario
                 </h2>
+                {# Dice a chi non vede lo schermo cosa è cambiato: mese, orari caricati, scelta fatta #}
+                <p id="booking-status" role="status" class="sr-only"></p>
                 <div id="calendar" class="bg-brand-silver p-6 rounded"></div>
                 
                 <div id="slots-container" class="mt-6">
-                    <h3 class="text-lg font-bold text-brand-black mb-4">Orari disponibili</h3>
-                    <div id="slots" class="grid grid-cols-4 gap-2">
+                    <h3 id="slots-title" tabindex="-1" class="text-lg font-bold text-brand-black mb-4">Orari disponibili</h3>
+                    <p id="slot-error" class="text-brand-accent text-xs font-semibold mb-2"></p>
+                    <div id="slots" role="group" aria-labelledby="slots-title" class="grid grid-cols-4 gap-2">
                         <p class="col-span-4 text-brand-gray text-sm">Seleziona una data per vedere gli orari</p>
                     </div>
                 </div>
                 
                 <!-- Selettore durata -->
                 <div id="duration-container" class="mt-6 hidden">
-                    <h3 class="text-lg font-bold text-brand-black mb-4">Durata consulenza</h3>
-                    <div class="grid grid-cols-{{ max_slots }} gap-2">
+                    <h3 id="duration-title" class="text-lg font-bold text-brand-black mb-4">Durata consulenza</h3>
+                    <div role="group" aria-labelledby="duration-title" class="grid grid-cols-{{ max_slots }} gap-2">
                         {% for i in "1234"|make_list %}
                         {% if forloop.counter <= max_slots %}
                         <button type="button" onclick="selectDuration({{ forloop.counter }})"
-                            class="p-3 text-sm border-2 border-brand-gray/30 hover:bg-brand-accent hover:text-white hover:border-brand-accent transition-colors duration-btn{% if forloop.counter == 1 %} bg-brand-accent text-white border-brand-accent{% endif %}"
-                            data-slots="{{ forloop.counter }}">
+                            class="p-3 text-sm border-2 border-brand-gray/30 hover:bg-brand-accent hover:text-brand-white hover:border-brand-accent transition-colors duration-btn{% if forloop.counter == 1 %} bg-brand-accent text-brand-white border-brand-accent{% endif %}"
+                            data-slots="{{ forloop.counter }}" aria-pressed="{% if forloop.counter == 1 %}true{% else %}false{% endif %}">
                             <span class="block font-bold">{{ forloop.counter }}x{{ slot_duration }}min</span>
-                            <span class="text-xs opacity-75" data-price="{{ forloop.counter }}"></span>
+                            <span class="text-xs" data-price="{{ forloop.counter }}"></span>
                         </button>
                         {% endif %}
                         {% endfor %}
                     </div>
-                    <p id="duration-warning" class="text-amber-600 text-xs mt-2 hidden">
+                    <p id="duration-warning" class="text-amber-700 text-xs mt-2 hidden">
                         <i data-lucide="alert-triangle" class="inline w-3 h-3 mr-1"></i>
                         <span></span>
                     </p>
@@ -73,30 +76,30 @@
                 <form id="booking-form" class="space-y-4">
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Nome *</label>
-                            <input type="text" name="first_name" required
-                                class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                            <label for="first-name" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Nome *</label>
+                            <input type="text" name="first_name" id="first-name" autocomplete="given-name" required
+                                class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                         </div>
                         <div>
-                            <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Cognome *</label>
-                            <input type="text" name="last_name" required
-                                class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                            <label for="last-name" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Cognome *</label>
+                            <input type="text" name="last_name" id="last-name" autocomplete="family-name" required
+                                class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                         </div>
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Email *</label>
-                        <input type="email" name="email" required
-                            class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                        <label for="email" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Email *</label>
+                        <input type="email" name="email" id="email" autocomplete="email" required
+                            class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Telefono *</label>
-                        <input type="tel" name="phone" required
-                            class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                        <label for="phone" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Telefono *</label>
+                        <input type="tel" name="phone" id="phone" autocomplete="tel" required
+                            class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                     </div>
                     
                     <!-- Sezione Dati Fattura (collapsabile) -->
                     <div class="border border-brand-gray/20">
-                        <button type="button" onclick="toggleInvoiceSection()" 
+                        <button type="button" id="invoice-toggle" onclick="toggleInvoiceSection()" aria-expanded="false" aria-controls="invoice-section" 
                                 class="w-full flex items-center justify-between p-4 bg-brand-silver hover:bg-brand-gray/10 transition-colors">
                             <span class="flex items-center gap-2">
                                 <i data-lucide="receipt" class="w-5 h-5 text-brand-accent"></i>
@@ -106,61 +109,61 @@
                             <i data-lucide="chevron-down" id="invoice-chevron" class="w-5 h-5 text-brand-gray transition-transform duration-300"></i>
                         </button>
                         
-                        <div id="invoice-section" class="hidden border-t border-brand-gray/20 p-4 space-y-4 bg-white">
+                        <div id="invoice-section" class="hidden border-t border-brand-gray/20 p-4 space-y-4 bg-brand-white">
                             <p class="text-xs text-brand-gray mb-4">Compila i campi se desideri ricevere la fattura.</p>
                             
                             <div>
-                                <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Intestatario</label>
-                                <input type="text" name="invoice_name" 
-                                       class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent"
+                                <label for="invoice-name" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Intestatario</label>
+                                <input type="text" name="invoice_name" id="invoice-name" autocomplete="billing name" 
+                                       class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent"
                                        placeholder="Nome o Ragione Sociale">
                             </div>
                             <div>
-                                <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Indirizzo</label>
-                                <input type="text" name="invoice_address"
-                                       class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent"
+                                <label for="invoice-address" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Indirizzo</label>
+                                <input type="text" name="invoice_address" id="invoice-address" autocomplete="billing address-line1"
+                                       class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent"
                                        placeholder="Via, numero civico">
                             </div>
                             <div class="grid grid-cols-4 gap-4">
                                 <div>
-                                    <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">CAP</label>
-                                    <input type="text" name="invoice_zip" maxlength="10"
-                                           class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                                    <label for="invoice-zip" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">CAP</label>
+                                    <input type="text" name="invoice_zip" id="invoice-zip" autocomplete="billing postal-code" maxlength="10"
+                                           class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                                 </div>
                                 <div class="col-span-2">
-                                    <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Città</label>
-                                    <input type="text" name="invoice_city"
-                                           class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                                    <label for="invoice-city" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Città</label>
+                                    <input type="text" name="invoice_city" id="invoice-city" autocomplete="billing address-level2"
+                                           class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                                 </div>
                                 <div>
-                                    <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Prov</label>
-                                    <input type="text" name="invoice_province" maxlength="2"
-                                           class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
+                                    <label for="invoice-province" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Prov</label>
+                                    <input type="text" name="invoice_province" id="invoice-province" autocomplete="billing address-level1" maxlength="2"
+                                           class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
                                            placeholder="XX">
                                 </div>
                             </div>
                             <div>
-                                <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Nazione</label>
-                                <input type="text" name="invoice_country" value="Italia"
-                                       class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent">
+                                <label for="invoice-country" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Nazione</label>
+                                <input type="text" name="invoice_country" id="invoice-country" autocomplete="billing country-name" value="Italia"
+                                       class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent">
                             </div>
                             <div>
-                                <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">P.IVA / Codice Fiscale</label>
-                                <input type="text" name="invoice_vat"
-                                       class="invoice-field w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
+                                <label for="invoice-vat" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">P.IVA / Codice Fiscale</label>
+                                <input type="text" name="invoice_vat" id="invoice-vat"
+                                       class="invoice-field w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
                                        placeholder="IT01234567890 o RSSMRA80A01H501U">
                             </div>
                             <div class="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Codice SDI</label>
-                                    <input type="text" name="invoice_sdi" maxlength="7"
-                                           class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
+                                    <label for="invoice-sdi" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Codice SDI</label>
+                                    <input type="text" name="invoice_sdi" id="invoice-sdi" maxlength="7"
+                                           class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent uppercase"
                                            placeholder="0000000">
                                 </div>
                                 <div>
-                                    <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">PEC</label>
-                                    <input type="email" name="invoice_pec"
-                                           class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent"
+                                    <label for="invoice-pec" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">PEC</label>
+                                    <input type="email" name="invoice_pec" id="invoice-pec"
+                                           class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent"
                                            placeholder="pec@example.it">
                                 </div>
                             </div>
@@ -175,19 +178,19 @@
                     
                     <!-- Tipo consulenza -->
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-4">Modalità consulenza *</label>
-                        <div class="grid grid-cols-2 gap-4">
+                        <label id="consultation-type-label" class="block text-xs uppercase tracking-widest text-brand-gray mb-4">Modalità consulenza *</label>
+                        <div role="radiogroup" aria-labelledby="consultation-type-label" class="grid grid-cols-2 gap-4">
                             <label class="cursor-pointer">
                                 <input type="radio" name="consultation_type" value="in_person" required class="sr-only peer">
-                                <div class="border-2 border-brand-gray/30 p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
+                                <div class="border-2 border-brand-gray-muted p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
                                     <i data-lucide="building-2" class="w-6 h-6 mx-auto mb-2 text-brand-gray"></i>
                                     <span class="block font-bold text-sm">In presenza</span>
-                                    <span class="text-xs text-brand-gray">Presso lo studio a Lecce</span>
+                                    <span class="text-xs text-brand-gray">Presso lo studio{% if settings.sld_project.SiteSettings.city %} a {{ settings.sld_project.SiteSettings.city }}{% endif %}</span>
                                 </div>
                             </label>
                             <label class="cursor-pointer">
                                 <input type="radio" name="consultation_type" value="video" checked class="sr-only peer">
-                                <div class="border-2 border-brand-gray/30 p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
+                                <div class="border-2 border-brand-gray-muted p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
                                     <i data-lucide="video" class="w-6 h-6 mx-auto mb-2 text-brand-gray"></i>
                                     <span class="block font-bold text-sm">Videochiamata</span>
                                     <span class="text-xs text-brand-gray">Collegamento Jitsi</span>
@@ -197,25 +200,33 @@
                     </div>
                     
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Note *</label>
-                        <textarea name="notes" rows="3" required
-                            class="w-full border border-brand-gray/30 px-4 py-3 focus:outline-none focus:border-brand-accent"
+                        <label for="notes" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Note *</label>
+                        <textarea name="notes" id="notes" rows="3" required
+                            class="w-full border border-brand-gray-muted px-4 py-3 focus:outline-none focus:border-brand-accent"
                             placeholder="Descrivi brevemente il motivo della consulenza..."></textarea>
                     </div>
                     
                     <!-- Upload allegati -->
-                    <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Allegati (opzionale)</label>
-                        <div class="border-2 border-dashed border-brand-gray/30 p-4 text-center hover:border-brand-accent transition-colors cursor-pointer relative"
-                             onclick="document.getElementById('file-input').click()">
-                            <input type="file" id="file-input" name="attachments" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-                                   class="hidden" onchange="handleFileSelect(this)">
+                    <div class="relative">
+                        <label for="file-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">Allegati (opzionale)</label>
+                        <input type="file" id="file-input" name="attachments" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                               class="sr-only peer" aria-describedby="file-hint file-input-error">
+                        <div class="border-2 border-dashed border-brand-gray-muted p-4 text-center hover:border-brand-accent transition-colors cursor-pointer">
                             <i data-lucide="paperclip" class="w-6 h-6 mx-auto mb-2 text-brand-gray"></i>
                             <p class="text-sm text-brand-gray">Clicca o trascina i file qui</p>
-                            <p class="text-xs text-brand-gray/60 mt-1">PDF, DOC, DOCX, JPG, PNG (max 20MB totali)</p>
+                            <p id="file-hint" class="text-xs text-brand-gray-muted mt-1">PDF, DOC, DOCX, JPG, PNG (max 20MB totali)</p>
                         </div>
-                        <div id="file-list" class="mt-2 space-y-1"></div>
-                        <p id="file-error" class="text-red-500 text-xs mt-1 hidden"></p>
+                        <ul id="file-list" role="list" aria-label="File allegati" class="mt-2 space-y-1"></ul>
+                        <template id="file-row">
+                            <li class="flex items-center justify-between bg-brand-silver px-3 py-2 text-sm">
+                                <span data-file-name class="text-brand-black mr-2 min-w-0 break-words"></span>
+                                <button type="button" class="p-1 -my-1 -mr-1 text-brand-gray hover:text-brand-accent">
+                                    <i data-lucide="x" class="w-4 h-4"></i>
+                                </button>
+                            </li>
+                        </template>
+                        <p id="file-input-error" class="text-brand-accent text-xs mt-1"></p>
+                        <p id="file-status" role="status" class="sr-only"></p>
                     </div>
                     
                     <input type="hidden" name="date" id="selected-date">
@@ -225,7 +236,7 @@
                     <!-- Consenso Privacy GDPR -->
                     <div class="bg-brand-silver p-4">
                         <label class="flex items-start gap-3 cursor-pointer">
-                            <input type="checkbox" name="privacy_consent" required
+                            <input type="checkbox" name="privacy_consent" id="privacy-consent" required
                                 class="mt-1 w-5 h-5 accent-brand-accent cursor-pointer">
                             <span class="text-sm text-brand-gray">
                                 Ho letto e accetto l'<a href="/privacy/" target="_blank" class="text-brand-accent underline hover:text-brand-black">informativa sulla privacy</a> 
@@ -237,12 +248,12 @@
                     <!-- Scelta metodo di pagamento -->
                     {% if not payment_config.payment_deferred %}
                     <div class="mt-6">
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-4">Metodo di pagamento *</label>
-                        <div class="grid grid-cols-{% if payment_config.stripe_enabled and payment_config.paypal_enabled %}2{% else %}1{% endif %} gap-4">
+                        <label id="payment-method-label" class="block text-xs uppercase tracking-widest text-brand-gray mb-4">Metodo di pagamento *</label>
+                        <div role="radiogroup" aria-labelledby="payment-method-label" class="grid grid-cols-{% if payment_config.stripe_enabled and payment_config.paypal_enabled %}2{% else %}1{% endif %} gap-4">
                             {% if payment_config.stripe_enabled %}
                             <label class="payment-option cursor-pointer">
                                 <input type="radio" name="payment_method" value="stripe" {% if not payment_config.paypal_enabled %}checked{% endif %} required class="sr-only peer">
-                                <div class="border-2 border-brand-gray/30 p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
+                                <div class="border-2 border-brand-gray-muted p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
                                     <i data-lucide="credit-card" class="w-8 h-8 mx-auto mb-2 text-brand-gray peer-checked:text-brand-accent"></i>
                                     <span class="block font-bold text-sm">Carta di credito</span>
                                     <span class="text-xs text-brand-gray">Visa, Mastercard, Amex</span>
@@ -252,7 +263,7 @@
                             {% if payment_config.paypal_enabled %}
                             <label class="payment-option cursor-pointer">
                                 <input type="radio" name="payment_method" value="paypal" checked class="sr-only peer">
-                                <div class="border-2 border-brand-gray/30 p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
+                                <div class="border-2 border-brand-gray-muted p-4 text-center peer-checked:border-brand-accent peer-checked:bg-brand-accent/10 transition-all">
                                     <svg class="w-8 h-8 mx-auto mb-2" viewBox="0 0 24 24" fill="currentColor">
                                         <path d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944 3.72a.773.773 0 0 1 .76-.65h6.98c2.315 0 4.1.67 5.145 1.935.964 1.168 1.31 2.725.998 4.502-.038.22-.081.428-.133.634-.576 2.874-2.477 4.888-5.54 5.85-.644.204-1.335.333-2.067.396-.135.012-.273.02-.412.024h-1.45a.769.769 0 0 0-.76.65l-.934 5.628a.641.641 0 0 1-.633.548h.178z" fill="#003087"/>
                                         <path d="M19.35 6.645c-.576 2.874-2.477 4.888-5.54 5.85-.644.204-1.335.333-2.067.396-.135.012-.273.02-.412.024H9.88a.769.769 0 0 0-.76.65L8.187 19.2l-.52 3.134a.538.538 0 0 0 .531.627h3.83a.674.674 0 0 0 .665-.569l.66-4.184a.769.769 0 0 1 .76-.65h.48c3.503 0 6.257-1.42 7.085-5.526.339-1.682.154-3.054-.587-4.003a3.893 3.893 0 0 0-1.16-.934 5.56 5.56 0 0 1 0 0l-.001-.45z" fill="#0070E0"/>
@@ -275,8 +286,10 @@
                     </div>
                     {% endif %}
                     
-                    <button type="submit" id="submit-btn" disabled
-                        class="w-full bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-6">
+                    <p id="form-error" role="alert" class="mt-6 text-sm font-semibold text-brand-accent empty:hidden"></p>
+                    
+                    <button type="submit" id="submit-btn" aria-disabled="true"
+                        class="w-full bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed mt-6">
                         {% if payment_config.payment_deferred %}
                         <span id="btn-text">Richiedi appuntamento</span>
                         {% else %}
@@ -291,20 +304,62 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/moduli.js' %}"></script>
 <script>
 const availableDates = {{ available_dates|safe }};
 let selectedDate = null;
 let selectedTime = null;
 let selectedSlotCount = 1;
-let selectedFiles = [];
 let currentSlots = []; // Slot disponibili per la data corrente
-const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB
 
 // Configurazione prezzi e slot (da Django)
 const SLOT_DURATION = {{ slot_duration }};
 const PRICE_CENTS = {{ booking_price_cents }};
 const MAX_SLOTS = {{ max_slots }};
 const PAYMENT_DEFERRED = {% if payment_config.payment_deferred %}true{% else %}false{% endif %};
+
+function announce(message) {
+    document.getElementById('booking-status').textContent = message;
+}
+
+// '2026-12-28' -> 'lunedì 28 dicembre 2026'
+function fullDate(dateStr) {
+    const [year, month, day] = dateStr.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString(
+        'it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+// Fra i pulsanti di un gruppo segna quello scelto, per chi guarda e per chi ascolta
+function markChosen(selector, chosen) {
+    document.querySelectorAll(selector).forEach(btn => {
+        ['bg-brand-accent', 'text-brand-white', 'border-brand-accent'].forEach(
+            name => btn.classList.toggle(name, btn === chosen));
+        btn.setAttribute('aria-pressed', String(btn === chosen));
+    });
+}
+
+function markDuration(slots) {
+    markChosen('.duration-btn', document.querySelector(`.duration-btn[data-slots="${slots}"]`));
+}
+
+// Resta raggiungibile anche spento: premerlo dice che cosa manca
+function setSubmitReady(ready) {
+    document.getElementById('submit-btn').setAttribute('aria-disabled', String(!ready));
+}
+
+// Data e orario non sono campi: l'errore si lega al pulsante da cui ripartire, che viene ritornato
+function showSlotError(message) {
+    document.getElementById('slot-error').textContent = message;
+    const button = document.querySelector('.time-btn[aria-pressed="true"]')
+        || document.querySelector('.time-btn') || document.querySelector('.date-btn')
+        || document.getElementById('next-month');
+    button.setAttribute('aria-describedby', 'slot-error');
+    return button;
+}
+
+function clearSlotError() {
+    document.getElementById('slot-error').textContent = '';
+}
 
 function formatPrice(cents) {
     return (cents / 100).toFixed(2).replace('.', ',');
@@ -347,22 +402,15 @@ document.addEventListener('DOMContentLoaded', function() {
     
     renderCalendar(hasAvailableThisMonth ? 0 : 1);
     
-    document.getElementById('booking-form').addEventListener('submit', handleSubmit);
+    const form = document.getElementById('booking-form');
+    setupFormErrors(form);
+    form.addEventListener('submit', handleSubmit);
+    // Una PEC sbagliata nella sezione chiusa bloccherebbe l'invio senza dire perché
+    document.querySelector('[name="invoice_pec"]').addEventListener('invalid', () => {
+        if (document.getElementById('invoice-section').classList.contains('hidden')) toggleInvoiceSection();
+    });
     
-    // Drag and drop per i file
-    const dropZone = document.querySelector('[onclick*="file-input"]');
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.classList.add('border-brand-accent', 'bg-brand-accent/5');
-    });
-    dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('border-brand-accent', 'bg-brand-accent/5');
-    });
-    dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropZone.classList.remove('border-brand-accent', 'bg-brand-accent/5');
-        handleFileSelect({ files: e.dataTransfer.files });
-    });
+    setupFileZone(document.getElementById('file-input'), { maxTotalMB: 20 });
 });
 
 // Toggle sezione dati fatturazione
@@ -370,53 +418,9 @@ function toggleInvoiceSection() {
     const section = document.getElementById('invoice-section');
     const chevron = document.getElementById('invoice-chevron');
     
-    section.classList.toggle('hidden');
+    const hidden = section.classList.toggle('hidden');
+    document.getElementById('invoice-toggle').setAttribute('aria-expanded', String(!hidden));
     chevron.classList.toggle('rotate-180');
-}
-
-function handleFileSelect(input) {
-    const files = Array.from(input.files || []);
-    const errorEl = document.getElementById('file-error');
-    errorEl.classList.add('hidden');
-    
-    // Calcola dimensione totale
-    let totalSize = selectedFiles.reduce((acc, f) => acc + f.size, 0);
-    
-    for (const file of files) {
-        totalSize += file.size;
-        if (totalSize > MAX_FILE_SIZE) {
-            errorEl.textContent = 'La dimensione totale degli allegati supera i 20MB';
-            errorEl.classList.remove('hidden');
-            return;
-        }
-        selectedFiles.push(file);
-    }
-    
-    renderFileList();
-}
-
-function removeFile(index) {
-    selectedFiles.splice(index, 1);
-    renderFileList();
-    document.getElementById('file-error').classList.add('hidden');
-}
-
-function renderFileList() {
-    const listEl = document.getElementById('file-list');
-    if (selectedFiles.length === 0) {
-        listEl.innerHTML = '';
-        return;
-    }
-    
-    listEl.innerHTML = selectedFiles.map((file, i) => `
-        <div class="flex items-center justify-between bg-brand-silver px-3 py-2 text-sm">
-            <span class="text-brand-black truncate mr-2">${file.name}</span>
-            <button type="button" onclick="removeFile(${i})" class="text-brand-gray hover:text-red-500">
-                <i data-lucide="x" class="w-4 h-4"></i>
-            </button>
-        </div>
-    `).join('');
-    lucide.createIcons();
 }
 
 function renderCalendar(monthOffset = 0) {
@@ -431,20 +435,21 @@ function renderCalendar(monthOffset = 0) {
     // Salva l'offset corrente per la navigazione
     calendar.dataset.monthOffset = monthOffset;
     
+    const monthName = displayDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
     let html = `
         <div class="flex items-center justify-between mb-4">
-            <button type="button" onclick="renderCalendar(${monthOffset - 1})" class="p-2 hover:bg-brand-accent hover:text-white rounded transition-colors ${monthOffset <= 0 ? 'invisible' : ''}">
+            <button type="button" id="previous-month" onclick="changeMonth(${monthOffset - 1}, this.id)" aria-label="Mese precedente" class="p-2 hover:bg-brand-accent hover:text-brand-white rounded transition-colors ${monthOffset <= 0 ? 'invisible' : ''}">
                 <i data-lucide="chevron-left" class="w-5 h-5"></i>
             </button>
-            <span class="font-bold text-brand-black capitalize">${displayDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</span>
-            <button type="button" onclick="renderCalendar(${monthOffset + 1})" class="p-2 hover:bg-brand-accent hover:text-white rounded transition-colors ${monthOffset >= 2 ? 'invisible' : ''}">
+            <span id="calendar-month" class="font-bold text-brand-black capitalize">${monthName}</span>
+            <button type="button" id="next-month" onclick="changeMonth(${monthOffset + 1}, this.id)" aria-label="Mese successivo" class="p-2 hover:bg-brand-accent hover:text-brand-white rounded transition-colors ${monthOffset >= 2 ? 'invisible' : ''}">
                 <i data-lucide="chevron-right" class="w-5 h-5"></i>
             </button>
         </div>
-        <div class="grid grid-cols-7 gap-1 text-center text-xs text-brand-gray mb-2">
+        <div aria-hidden="true" class="grid grid-cols-7 gap-1 text-center text-xs text-brand-gray mb-2">
             <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
         </div>
-        <div class="grid grid-cols-7 gap-1">
+        <div role="group" aria-labelledby="calendar-month" class="grid grid-cols-7 gap-1">
     `;
     
     const firstDay = new Date(currentYear, currentMonth, 1).getDay();
@@ -463,65 +468,81 @@ function renderCalendar(monthOffset = 0) {
         
         if (isAvailable && !isPast) {
             html += `<button type="button" onclick="selectDate('${dateStr}')" 
-                class="p-2 text-sm font-medium hover:bg-brand-accent hover:text-white transition-colors rounded date-btn"
-                data-date="${dateStr}">${day}</button>`;
+                class="p-2 text-sm font-medium hover:bg-brand-accent hover:text-brand-white transition-colors rounded date-btn"
+                data-date="${dateStr}" aria-label="${fullDate(dateStr)}" aria-pressed="false">${day}</button>`;
         } else {
-            html += `<span class="p-2 text-sm text-brand-gray/40">${day}</span>`;
+            html += `<span role="button" aria-disabled="true" aria-label="${fullDate(dateStr)}, non disponibile"
+                class="p-2 text-sm text-brand-gray-muted">${day}</span>`;
         }
     }
     
     html += '</div>';
     calendar.innerHTML = html;
+    if (selectedDate) markChosen('.date-btn', document.querySelector(`[data-date="${selectedDate}"]`));
     lucide.createIcons();
+}
+
+function changeMonth(monthOffset, pressedId) {
+    renderCalendar(monthOffset);
+    
+    // Il pulsante premuto è stato ridisegnato e all'ultimo mese non si vede: il focus va all'altro
+    const pressed = document.getElementById(pressedId);
+    const other = document.getElementById(pressedId === 'next-month' ? 'previous-month' : 'next-month');
+    (pressed.classList.contains('invisible') ? other : pressed).focus();
+    
+    const count = document.querySelectorAll('.date-btn').length;
+    announce(`${document.getElementById('calendar-month').textContent}: ` + (
+        count === 0 ? 'nessun giorno disponibile.' : count === 1 ? '1 giorno disponibile.' : `${count} giorni disponibili.`));
 }
 
 function selectDate(dateStr) {
     selectedDate = dateStr;
     selectedTime = null;
     selectedSlotCount = 1;
+    updatePriceDisplay();
     document.getElementById('selected-date').value = dateStr;
     document.getElementById('selected-time').value = '';
     document.getElementById('selected-slot-count').value = '1';
     
-    // Reset durata
-    document.querySelectorAll('.duration-btn').forEach(btn => {
-        btn.classList.remove('bg-brand-accent', 'text-white', 'border-brand-accent');
-        if (btn.dataset.slots === '1') {
-            btn.classList.add('bg-brand-accent', 'text-white', 'border-brand-accent');
-        }
-    });
+    markDuration(1);
     
     // Nascondi summary e disabilita submit
+    clearSlotError();
     document.getElementById('selection-summary').classList.add('hidden');
-    document.getElementById('submit-btn').disabled = true;
+    setSubmitReady(false);
     document.getElementById('duration-container').classList.add('hidden');
     
-    // Evidenzia data selezionata
-    document.querySelectorAll('.date-btn').forEach(btn => {
-        btn.classList.remove('bg-brand-accent', 'text-white');
-    });
-    document.querySelector(`[data-date="${dateStr}"]`).classList.add('bg-brand-accent', 'text-white');
+    const dateBtn = document.querySelector(`[data-date="${dateStr}"]`);
+    markChosen('.date-btn', dateBtn);
     
-    // Carica slots
+    // Carica slots. Finché non arrivano, quelli del giorno di prima non si possono scegliere
+    const slots = document.getElementById('slots');
+    document.querySelectorAll('.time-btn').forEach(btn => { btn.disabled = true; });
     fetch(`/prenota/slots/${dateStr}/`)
-        .then(r => r.json())
+        .then(r => r.ok ? r.json() : Promise.reject())
         .then(data => {
-            const container = document.getElementById('slots-container');
-            const slots = document.getElementById('slots');
+            if (dateStr !== selectedDate) return;
+            currentSlots = data.slots; // Salva per calcolo slot consecutivi
+            const count = currentSlots.length;
+            slots.innerHTML = currentSlots.map(time => `
+                <button type="button" onclick="selectTime('${time}')" aria-pressed="false"
+                    class="p-2 text-sm border border-brand-gray/30 hover:bg-brand-accent hover:text-brand-white hover:border-brand-accent transition-colors time-btn"
+                    data-time="${time}">${time}</button>
+            `).join('') || '<p class="col-span-4 text-brand-gray">Nessun orario disponibile</p>';
+            announce((count === 0 ? 'Nessun orario disponibile' : count === 1 ? '1 orario disponibile'
+                : `${count} orari disponibili`) + ` per ${fullDate(dateStr)}.`);
             
-            if (data.slots && data.slots.length > 0) {
-                currentSlots = data.slots; // Salva per calcolo slot consecutivi
-                slots.innerHTML = data.slots.map(time => `
-                    <button type="button" onclick="selectTime('${time}')"
-                        class="p-2 text-sm border border-brand-gray/30 hover:bg-brand-accent hover:text-white hover:border-brand-accent transition-colors time-btn"
-                        data-time="${time}">${time}</button>
-                `).join('');
-                container.classList.remove('hidden');
-            } else {
-                currentSlots = [];
-                slots.innerHTML = '<p class="col-span-4 text-brand-gray">Nessun orario disponibile</p>';
-                container.classList.remove('hidden');
+            // Chi usa la tastiera passa agli orari senza attraversare il resto del mese
+            if (document.activeElement === dateBtn && dateBtn.matches(':focus-visible')) {
+                document.getElementById('slots-title').focus();
             }
+        })
+        .catch(() => {
+            if (dateStr !== selectedDate) return;
+            currentSlots = [];
+            const message = 'Non riusciamo a caricare gli orari. Controlla la connessione e scegli di nuovo il giorno.';
+            slots.innerHTML = `<p class="col-span-4 text-brand-gray">${message}</p>`;
+            announce(message);
         });
 }
 
@@ -531,27 +552,20 @@ function selectTime(time) {
     document.getElementById('selected-time').value = time;
     document.getElementById('selected-slot-count').value = '1';
     
-    document.querySelectorAll('.time-btn').forEach(btn => {
-        btn.classList.remove('bg-brand-accent', 'text-white', 'border-brand-accent');
-    });
-    document.querySelector(`[data-time="${time}"]`).classList.add('bg-brand-accent', 'text-white', 'border-brand-accent');
+    markChosen('.time-btn', document.querySelector(`[data-time="${time}"]`));
     
     // Mostra selettore durata
     document.getElementById('duration-container').classList.remove('hidden');
     
-    // Reset durata a 1
-    document.querySelectorAll('.duration-btn').forEach(btn => {
-        btn.classList.remove('bg-brand-accent', 'text-white', 'border-brand-accent');
-        if (btn.dataset.slots === '1') {
-            btn.classList.add('bg-brand-accent', 'text-white', 'border-brand-accent');
-        }
-    });
+    markDuration(1);
     
     // Calcola quanti slot consecutivi sono disponibili
     updateDurationAvailability();
     
     updateSummary();
-    document.getElementById('submit-btn').disabled = false;
+    updatePriceDisplay();
+    clearSlotError();
+    setSubmitReady(true);
 }
 
 function getConsecutiveSlots(startTime, count) {
@@ -612,11 +626,7 @@ function selectDuration(slots) {
     selectedSlotCount = slots;
     document.getElementById('selected-slot-count').value = slots;
     
-    // Evidenzia bottone selezionato
-    document.querySelectorAll('.duration-btn').forEach(btn => {
-        btn.classList.remove('bg-brand-accent', 'text-white', 'border-brand-accent');
-    });
-    document.querySelector(`.duration-btn[data-slots="${slots}"]`).classList.add('bg-brand-accent', 'text-white', 'border-brand-accent');
+    markDuration(slots);
     
     updateSummary();
     updatePriceDisplay();
@@ -641,19 +651,23 @@ function updateSummary() {
         `${date.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}<br>` +
         `<span class="text-brand-accent">${selectedTime} - ${endTime}</span> (${durationMins} min) - <strong>€${priceStr}</strong>`;
     summary.classList.remove('hidden');
+    announce(`Scelto ${fullDate(selectedDate)}, dalle ${selectedTime} alle ${endTime}, ${durationMins} minuti, €${priceStr}.`);
 }
+
+let sending = false;
 
 async function handleSubmit(e) {
     e.preventDefault();
+    if (sending) return;
     
     const form = e.target;
-    const paymentMethod = form.querySelector('input[name="payment_method"]:checked').value;
+    const formError = document.getElementById('form-error');
+    formError.textContent = '';
     
-    // Verifica dimensione file prima di inviare
-    const totalSize = selectedFiles.reduce((acc, f) => acc + f.size, 0);
-    if (totalSize > MAX_FILE_SIZE) {
-        document.getElementById('file-error').textContent = 'La dimensione totale degli allegati supera i 20MB';
-        document.getElementById('file-error').classList.remove('hidden');
+    const problems = validateForm(form);
+    if (!selectedTime) problems.unshift(showSlotError(selectedDate ? 'Scegli un orario.' : 'Scegli un giorno e un orario.'));
+    if (problems.length) {
+        reportProblems(problems, document.getElementById('booking-status'));
         return;
     }
     
@@ -668,20 +682,18 @@ async function handleSubmit(e) {
     formData.append('date', selectedDate);
     formData.append('time', selectedTime);
     formData.append('slot_count', selectedSlotCount);
-    formData.append('payment_method', paymentMethod);
+    formData.append('payment_method', form.payment_method.value);
+    form.querySelectorAll('[name^="invoice_"]').forEach(field => formData.append(field.name, field.value));
+    for (const file of document.getElementById('file-input').files) formData.append('attachments', file);
     
-    selectedFiles.forEach((file, i) => {
-        formData.append('attachments', file);
-    });
+    const btnText = document.getElementById('btn-text');
+    const label = btnText.textContent;
+    sending = true;
+    setSubmitReady(false);
+    btnText.textContent = 'Elaborazione in corso...';
+    announce('Elaborazione in corso...');
     
-    // Calcola prezzo per il messaggio di errore
-    const currentPrice = formatPrice(selectedSlotCount * PRICE_CENTS);
-    
-    // Disabilita il bottone durante l'elaborazione
-    const submitBtn = document.getElementById('submit-btn');
-    submitBtn.disabled = true;
-    document.getElementById('btn-text').textContent = 'Elaborazione in corso...';
-    
+    let result;
     try {
         const response = await fetch('/prenota/checkout/', {
             method: 'POST',
@@ -690,21 +702,36 @@ async function handleSubmit(e) {
             },
             body: formData
         });
-        
-        const result = await response.json();
-        
-        if (result.url) {
-            window.location.href = result.url;
-        } else {
-            alert(result.error || 'Errore durante la prenotazione');
-            submitBtn.disabled = false;
-            document.getElementById('btn-text').textContent = PAYMENT_DEFERRED ? 'Richiedi appuntamento' : `Procedi al pagamento - €${currentPrice}`;
-        }
+        result = await response.json();
     } catch (error) {
-        alert('Errore di connessione');
-        submitBtn.disabled = false;
-        document.getElementById('btn-text').textContent = PAYMENT_DEFERRED ? 'Richiedi appuntamento' : `Procedi al pagamento - €${currentPrice}`;
+        result = { error: 'Non siamo riusciti a inviare la richiesta. I dati che hai scritto sono ancora qui: controlla la connessione e riprova.' };
     }
+    
+    if (result.url) {
+        window.location.href = result.url;
+        return;
+    }
+    sending = false;
+    setSubmitReady(true);
+    btnText.textContent = label;
+    announce('');
+    showRefusal(result.error || 'Errore durante la prenotazione', result.field);
+}
+
+// Il server dice quale campo non va, quando l'errore ne riguarda uno
+function showRefusal(message, name) {
+    if (name === 'time') {
+        showSlotError(message).focus();
+        return;
+    }
+    const field = name && document.querySelector(`#booking-form [name="${name}"][id]`);
+    if (!field) {
+        document.getElementById('form-error').textContent = message;
+        return;
+    }
+    if (field.closest('#invoice-section.hidden')) toggleInvoiceSection();
+    showFieldError(field, message);
+    field.focus();
 }
 </script>
 {% endblock %}

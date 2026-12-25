@@ -4,7 +4,7 @@
 
 1. Installa le dipendenze:
 ```bash
-pip install pytest-playwright
+pip install -r requirements-test.txt
 playwright install chromium
 ```
 
@@ -22,6 +22,15 @@ python manage.py runserver
 cd tests/e2e
 pytest -v -n 4  # con 4 worker paralleli
 ```
+
+### Sullo STAGE
+```bash
+stage/stage.sh up
+cd tests/e2e
+BASE_URL=http://localhost:8010 pytest -v -n 4
+```
+
+I quattro test di Matomo falliscono: sullo STAGE le statistiche sono spente.
 
 ### Solo test cookie banner
 ```bash

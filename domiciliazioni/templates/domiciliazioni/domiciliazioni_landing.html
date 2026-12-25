@@ -11,19 +11,21 @@
         
         {% if submission %}
         <div class="bg-brand-silver p-8 rounded max-w-lg mx-auto mb-8 text-left">
-            <h3 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Riepilogo richiesta</h3>
+            <h2 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Riepilogo richiesta</h2>
             <div class="space-y-3 text-brand-gray">
                 <div class="grid grid-cols-2 gap-2">
                     <p class="text-sm"><strong>Tribunale:</strong></p>
                     <p class="text-sm">{{ submission.get_tribunale_display }}</p>
                 </div>
+                {% if submission.numero_rg %}
                 <div class="grid grid-cols-2 gap-2">
                     <p class="text-sm"><strong>Numero R.G.:</strong></p>
                     <p class="text-sm font-mono">{{ submission.numero_rg }}</p>
                 </div>
+                {% endif %}
                 <div class="grid grid-cols-2 gap-2">
                     <p class="text-sm"><strong>Data udienza:</strong></p>
-                    <p class="text-sm">{{ submission.data_udienza|date:"l d F Y" }}</p>
+                    <p class="text-sm">{{ submission.data_udienza|date:"l d F Y"|default:"Da definire" }}</p>
                 </div>
                 {% if submission.ora_udienza %}
                 <div class="grid grid-cols-2 gap-2">
@@ -56,10 +58,10 @@
         </p>
         
         <div class="flex flex-col sm:flex-row gap-4 justify-center">
-            <a href="{{ page.url }}" class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+            <a href="{{ page.url }}" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
                 Nuova richiesta
             </a>
-            <a href="/" class="inline-block border-2 border-brand-black text-brand-black font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black hover:text-white transition-colors">
+            <a href="/" class="inline-block border-2 border-brand-black text-brand-black font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black hover:text-brand-white transition-colors">
                 Torna alla home
             </a>
         </div>

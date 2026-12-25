@@ -10,7 +10,7 @@
 <!-- Hero 404 -->
 <section class="pt-32 pb-16 bg-brand-white border-b border-brand-gray/20">
     <div class="max-w-4xl mx-auto px-6 text-center">
-        <span class="text-9xl font-bold text-brand-silver/50 tracking-tighter block mb-4">404</span>
+        <span class="text-9xl font-bold text-brand-silver/50 tracking-tighter block mb-4" aria-hidden="true">404</span>
         <i data-lucide="search-x" class="w-16 h-16 text-brand-accent mx-auto mb-6"></i>
         <h1 class="text-4xl md:text-6xl font-bold tracking-tighter text-brand-black mb-6">
             PAGINA NON TROVATA<span class="text-brand-accent">,</span>
@@ -19,11 +19,11 @@
             La pagina che stai cercando potrebbe essere stata spostata, eliminata o non è mai esistita.
         </p>
         <div class="flex flex-col sm:flex-row gap-4 justify-center">
-            <a href="/" class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+            <a href="/" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
                 <i data-lucide="home" class="inline w-4 h-4 mr-2"></i>
                 Torna alla home
             </a>
-            <a href="/contatti/" class="inline-block bg-brand-black text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-accent transition-colors">
+            <a href="/contatti/" class="inline-block bg-brand-black text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-accent transition-colors">
                 <i data-lucide="mail" class="inline w-4 h-4 mr-2"></i>
                 Contattaci
             </a>
@@ -88,11 +88,11 @@
             <a href="{% pageurl article %}" class="group bg-brand-silver hover:bg-brand-black transition-colors duration-300 overflow-hidden">
                 <div class="p-6">
                     {% if article.category %}
-                    <span class="text-xs uppercase tracking-widest text-brand-accent mb-3 block">
+                    <span class="text-xs uppercase tracking-widest text-brand-accent group-hover:text-brand-accent-on-dark mb-3 block">
                         {{ article.category.name }}
                     </span>
                     {% endif %}
-                    <h3 class="text-xl font-bold text-brand-black group-hover:text-white mb-3 tracking-tight transition-colors">
+                    <h3 class="text-xl font-bold text-brand-black group-hover:text-brand-white mb-3 tracking-tight transition-colors">
                         {{ article.title }}
                     </h3>
                     {% if article.subtitle %}
@@ -113,12 +113,14 @@
             {% endfor %}
         </div>
         
+        {% if articles_index %}
         <div class="mt-8 text-center">
-            <a href="/articoli/" class="inline-flex items-center text-brand-black font-bold uppercase tracking-widest text-sm hover:text-brand-accent transition-colors">
+            <a href="{% pageurl articles_index %}" class="inline-flex items-center text-brand-black font-bold uppercase tracking-widest text-sm hover:text-brand-accent transition-colors">
                 Tutti gli articoli
                 <i data-lucide="arrow-right" class="ml-2 w-4 h-4"></i>
             </a>
         </div>
+        {% endif %}
     </div>
 </section>
 {% endif %}
@@ -126,13 +128,13 @@
 <!-- CTA -->
 <section class="py-16 bg-brand-dark">
     <div class="max-w-4xl mx-auto px-6 text-center">
-        <h2 class="text-3xl md:text-4xl font-bold tracking-tighter text-white mb-6">
-            HAI BISOGNO DI ASSISTENZA<span class="text-brand-accent">?</span>
+        <h2 class="text-3xl md:text-4xl font-bold tracking-tighter text-brand-white mb-6">
+            HAI BISOGNO DI ASSISTENZA<span class="text-brand-accent-on-dark">?</span>
         </h2>
-        <p class="text-brand-gray text-lg mb-8">
+        <p class="text-brand-gray-on-dark text-lg mb-8">
             Prenota una consulenza per discutere del tuo caso con un nostro avvocato.
         </p>
-        <a href="/prenota/" class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-white hover:text-brand-black transition-colors">
+        <a href="/prenota/" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-white hover:text-brand-black transition-colors">
             Prenota appuntamento
             <i data-lucide="arrow-right" class="inline ml-2 w-4 h-4"></i>
         </a>

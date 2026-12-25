@@ -1,50 +1,19 @@
 import logging
 import time
 
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
-from django.views.decorators.http import require_POST
 from django.core.mail import EmailMultiAlternatives
 from django.core.exceptions import ValidationError
 from django.conf import settings
-from datetime import datetime
-from django_ratelimit.decorators import ratelimit
-from django_ratelimit.exceptions import Ratelimited
+from django.db import transaction
+from django.utils import timezone
 
-from .models import DomiciliazioniSubmission, DomiciliazioniDocument, DomiciliazioniPage
+from .models import OFFICE_WITHOUT_HEARING, DomiciliazioniDocument, DomiciliazioniSubmission
 from .ical import generate_domiciliazione_ical, generate_domiciliazione_ical_filename
+from sld_project.mail import get_studio, one_line, signature, studio_inbox
+from sld_project.private_files import remove_from_disk
 from sld_project.validators import validate_document_file
-from sld_project.ratelimit import RATE_LIMITS
 
 logger = logging.getLogger(__name__)
-
-
-def _get_studio_settings():
-    """Recupera le impostazioni studio da SiteSettings o fallback su settings.py."""
-    try:
-        from sld_project.models import SiteSettings
-        site_settings = SiteSettings.get_current()
-        return {
-            'name': site_settings.lawyer_name or getattr(settings, 'STUDIO_NAME', 'Avv. Mario Rossi'),
-            'studio_name': site_settings.studio_name or "Studio Legale",
-            'address': site_settings.address or getattr(settings, 'STUDIO_ADDRESS', 'Via Roma, 1 - 00100 Roma'),
-            'phone': site_settings.phone or getattr(settings, 'STUDIO_PHONE', '+39 06 12345678'),
-            'mobile_phone': site_settings.mobile_phone or '',
-            'email': site_settings.email or getattr(settings, 'STUDIO_EMAIL', 'info@example.com'),
-            'email_pec': site_settings.email_pec or getattr(settings, 'STUDIO_PEC', 'avvocato@pec.it'),
-            'website': site_settings.website or getattr(settings, 'STUDIO_WEBSITE', 'www.example.com'),
-        }
-    except Exception:
-        return {
-            'name': getattr(settings, 'STUDIO_NAME', 'Avv. Mario Rossi'),
-            'studio_name': "Studio Legale",
-            'address': getattr(settings, 'STUDIO_ADDRESS', 'Via Roma, 1 - 00100 Roma'),
-            'phone': getattr(settings, 'STUDIO_PHONE', '+39 06 12345678'),
-            'mobile_phone': '',
-            'email': getattr(settings, 'STUDIO_EMAIL', 'info@example.com'),
-            'email_pec': getattr(settings, 'STUDIO_PEC', 'avvocato@pec.it'),
-            'website': getattr(settings, 'STUDIO_WEBSITE', 'www.example.com'),
-        }
 
 
 # Traduzioni italiane per giorni e mesi
@@ -75,146 +44,185 @@ MAX_FORM_TIME_SECONDS = 7200    # 2 ore massimo (form non scade troppo presto)
 
 def _check_anti_bot(request):
     """
-    Validazione anti-bot a 3 livelli. Ritorna (ok, motivo).
+    Validazione anti-bot a 3 livelli. Ritorna il motivo del blocco, vuoto se è tutto a posto.
     1. Honeypot: campo nascosto che deve restare vuoto
     2. Timestamp: il form deve essere stato compilato in un tempo ragionevole
     3. JS proof-of-work: token generato dal JavaScript lato client
     """
     data = request.POST
-    client_ip = _get_client_ip(request)
 
     # --- Livello 1: Honeypot ---
-    honeypot = data.get('website_url', '')
-    if honeypot:
-        logger.warning(f"Bot detect [honeypot] IP={client_ip} value='{honeypot[:50]}'")
-        return False, 'honeypot'
+    if data.get('website_url', ''):
+        return 'honeypot'
 
     # --- Livello 2: Timestamp ---
-    form_ts = data.get('_form_ts', '')
     try:
-        form_ts_int = int(form_ts)
-        now = int(time.time())
-        elapsed = now - form_ts_int
-        if elapsed < MIN_FORM_TIME_SECONDS:
-            logger.warning(f"Bot detect [too_fast] IP={client_ip} elapsed={elapsed}s")
-            return False, 'too_fast'
-        if elapsed > MAX_FORM_TIME_SECONDS:
-            logger.warning(f"Bot detect [expired] IP={client_ip} elapsed={elapsed}s")
-            return False, 'expired'
-    except (ValueError, TypeError):
-        logger.warning(f"Bot detect [no_timestamp] IP={client_ip}")
-        return False, 'no_timestamp'
+        elapsed = int(time.time()) - int(data.get('_form_ts', ''))
+    except ValueError:
+        return 'no_timestamp'
+    if elapsed < MIN_FORM_TIME_SECONDS:
+        return 'too_fast'
+    if elapsed > MAX_FORM_TIME_SECONDS:
+        return 'expired'
 
     # --- Livello 3: JS proof-of-work token ---
-    bot_check = data.get('_bot_check', '')
-    if not bot_check or ':' not in bot_check:
-        logger.warning(f"Bot detect [no_js_token] IP={client_ip}")
-        return False, 'no_js_token'
+    if ':' not in data.get('_bot_check', ''):
+        return 'no_js_token'
 
-    return True, 'ok'
+    return ''
 
 
-def _get_client_ip(request):
-    """Estrae il vero IP del client considerando proxy."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR', '0.0.0.0')
+# ═══════════════════════════════════════════════════════════════════════════
+# INVIO DEL MODULO
+# ═══════════════════════════════════════════════════════════════════════════
+
+FORM_FIELDS = (
+    'nome_avvocato', 'email', 'telefono', 'ordine_appartenenza', 'tribunale', 'tipo_udienza',
+    'sezione', 'giudice', 'numero_rg', 'parti_causa', 'data_udienza', 'ora_udienza',
+    'attivita_richieste', 'note',
+)
+
+# Avvisi non partiti che si ritentano a ogni richiesta: il collega intanto aspetta
+RETRIED_ALERTS = 3
 
 
 def process_domiciliazione_form(request, page):
-    """Processa il form di domiciliazione."""
-    if request.method != 'POST':
-        return None
-    
-    # Anti-bot validation
-    bot_ok, bot_reason = _check_anti_bot(request)
-    if not bot_ok:
-        # Ritorna None silenziosamente - il bot non riceve feedback utile
-        logger.warning(f"Domiciliazione bloccata: {bot_reason}")
-        return None
-    
+    """
+    Registra la richiesta e avvisa studio e cliente.
+
+    Ritorna (submission, None) oppure, se la richiesta non è stata registrata,
+    (None, problem): che cosa dire al cliente e i dati da rimettere nel modulo.
+    """
+    values = {name: request.POST.get(name, '') for name in FORM_FIELDS}
+    fields = {name: value.strip() for name, value in values.items()}
+    problem = {'values': values, 'has_files': bool(request.FILES)}
+
+    blocked = _check_anti_bot(request)
+    if blocked:
+        # Al cliente si dice solo di riprovare: il controllo che lo ha fermato aiuterebbe i bot
+        logger.warning(f"Domiciliazione bloccata: {blocked}")
+        return None, {**problem, 'kind': 'blocked'}
+    # Chi corregge un errore può inviare subito, senza sembrare un bot troppo veloce
+    values['_form_ts'] = request.POST['_form_ts']
+
     try:
-        # Estrai dati dal form
-        data = request.POST
-        
-        # Parsing ora (può essere vuota)
-        ora_udienza = None
-        if data.get('ora_udienza'):
-            try:
-                ora_udienza = datetime.strptime(data['ora_udienza'], '%H:%M').time()
-            except ValueError:
-                pass
-        
-        # Crea submission
-        submission = DomiciliazioniSubmission.objects.create(
-            page=page,
-            nome_avvocato=data['nome_avvocato'],
-            email=data['email'],
-            telefono=data.get('telefono', ''),
-            ordine_appartenenza=data.get('ordine_appartenenza', ''),
-            tribunale=data['tribunale'],
-            sezione=data.get('sezione', ''),
-            giudice=data.get('giudice', ''),
-            tipo_udienza=data['tipo_udienza'],
-            numero_rg=data['numero_rg'],
-            parti_causa=data.get('parti_causa', ''),
-            data_udienza=datetime.strptime(data['data_udienza'], '%Y-%m-%d').date(),
-            ora_udienza=ora_udienza,
-            attivita_richieste=data.get('attivita_richieste', ''),
-            note=data.get('note', ''),
-        )
-        
-        # Salva documenti allegati (con validazione)
+        submission = DomiciliazioniSubmission(page=page, **{
+            **fields,
+            'data_udienza': fields['data_udienza'] or None,
+            'ora_udienza': fields['ora_udienza'] or None,
+        })
         files = request.FILES.getlist('documents')
-        for f in files:
-            # Valida tipo e contenuto del file
-            try:
-                validate_document_file(f)
-            except ValidationError as e:
-                # Elimina la submission se la validazione fallisce
-                submission.delete()
-                raise ValidationError(f'File "{f.name}": {e.message}')
-            
-            DomiciliazioniDocument.objects.create(
-                submission=submission,
-                file=f,
-                original_filename=f.name
-            )
-        
-        # Invia email di notifica
-        send_domiciliazione_notification(submission)
-        
-        return submission
-        
+        errors = _field_errors(submission) + _file_errors(files)
+        if errors:
+            return None, {**problem, 'kind': 'refused', 'errors': errors}
+        _save(submission, files)
     except Exception as e:
-        print(f"Errore processing domiciliazione: {e}")
-        return None
+        # Solo il tipo: il testo di un errore del DB può contenere i dati del cliente
+        logger.error(f"Domiciliazione non registrata: {type(e).__name__}")
+        return None, {**problem, 'kind': 'unexpected'}
+
+    # Con una posta che non funziona è inutile insistere con le richieste precedenti
+    if _notify(submission):
+        # Quelle già lavorate, o scritte dallo studio nel pannello (senza pagina), le conosce già
+        missed = DomiciliazioniSubmission.objects.filter(
+            studio_notified_at=None, status='pending', page__isnull=False).order_by('pk')
+        for other in missed[:RETRIED_ALERTS]:
+            _notify(other, retry=True)
+    return submission, None
 
 
-def send_domiciliazione_notification(submission):
-    """Invia email di notifica per nuova richiesta domiciliazione con allegato iCal."""
-    from .models import get_tribunale_choices, get_tipo_udienza_choices
+def _notify(submission, retry=False):
+    """Spedisce le email di una richiesta già salvata. True se l'avviso allo studio è partito."""
+    try:
+        return send_domiciliazione_notification(submission, retry)['studio']
+    except Exception as e:
+        # La richiesta è salvata: dire il contrario al cliente gliela farebbe ripetere
+        logger.error(f"Email non inviate per la domiciliazione n. {submission.pk}: {type(e).__name__}")
+        return False
+
+
+def _field_errors(submission):
+    """I dati non validi: (campo, spiegazione). Le date lette diventano oggetti Python."""
+    errors = {}
+    if submission.tribunale not in ('', OFFICE_WITHOUT_HEARING):
+        if not submission.numero_rg:
+            errors['numero_rg'] = 'è obbligatorio. Se non c\'è ancora scrivi "da assegnare".'
+        if not submission.data_udienza:
+            errors['data_udienza'] = 'è obbligatoria.'
+    try:
+        submission.clean_fields(exclude=() if submission.numero_rg else ('numero_rg',))
+    except ValidationError as e:
+        errors.update({name: messages[0] for name, messages in e.message_dict.items()})
+    return [(name, f'{submission._meta.get_field(name).verbose_name}: {error}')
+            for name, error in errors.items()]
+
+
+def _file_errors(files):
+    """Come _field_errors, per i documenti che non si possono accettare."""
+    errors = []
+    for f in files:
+        try:
+            validate_document_file(f)
+        except ValidationError as e:
+            errors.append(('documents', f'File "{f.name}": {e.message}'))
+    return errors
+
+
+def _save(submission, files):
+    """Salva la richiesta con tutti i documenti, oppure niente."""
+    written = []
+    try:
+        with transaction.atomic():
+            submission.save()
+            for f in files:
+                document = DomiciliazioniDocument(submission=submission, original_filename=f.name)
+                document.file.save(f.name, f, save=False)
+                written.append(document.file)
+                document.save()
+    except Exception:
+        # Il database torna indietro da solo, i file no
+        for file in written:
+            remove_from_disk(file, "Documento di una domiciliazione non registrata")
+        raise
+
+
+def send_domiciliazione_notification(submission, retry=False):
+    """
+    Invia email di notifica per nuova richiesta domiciliazione con allegato iCal.
+
+    Args:
+        retry: Solo l'avviso allo studio non partito la prima volta, senza i documenti:
+            se la posta li ha rifiutati perché troppo grandi, li rifiuterebbe ancora
+
+    Returns:
+        dict: {'client': bool, 'studio': bool}, True se l'email è stata inviata
+    """
+    sent = {'client': False, 'studio': False}
+    studio = get_studio()
     
-    # Recupera impostazioni studio
-    studio = _get_studio_settings()
-    
-    tribunale_display = dict(get_tribunale_choices()).get(
-        submission.tribunale, submission.tribunale
-    )
-    tipo_display = dict(get_tipo_udienza_choices()).get(
-        submission.tipo_udienza, submission.tipo_udienza
-    )
+    tribunale_display = submission.get_tribunale_display()
+    tipo_display = submission.get_tipo_udienza_display()
     
     ora_str = submission.ora_udienza.strftime('%H:%M') if submission.ora_udienza else 'Da definire'
-    data_italiana = format_date_italian(submission.data_udienza)
+    numero_rg = submission.numero_rg or 'non indicato'
     
-    # Genera file iCal
-    ical_content = generate_domiciliazione_ical(submission)
-    ical_filename = generate_domiciliazione_ical_filename(submission)
+    # Per l'UNEP la data può mancare: senza data niente evento per il calendario
+    data_italiana = 'Da definire'
+    attachments = []
+    if submission.data_udienza:
+        data_italiana = format_date_italian(submission.data_udienza)
+        attachments.append((
+            generate_domiciliazione_ical_filename(submission),
+            generate_domiciliazione_ical(submission),
+            'text/calendar',
+        ))
+    
+    documents = submission.documents.count()
+    if retry and documents:
+        documents = f'{documents} (da scaricare dal pannello, nella richiesta)'
     
     # Email allo studio
-    subject = f"Nuova richiesta domiciliazione - R.G. {submission.numero_rg} - {tribunale_display}"
+    subject = f"Nuova richiesta domiciliazione - R.G. {numero_rg} - {tribunale_display}"
     
     body = f"""NUOVA RICHIESTA DOMICILIAZIONE
 
@@ -231,7 +239,7 @@ ATTIVITÀ RICHIESTE:
 - Giudice: {submission.giudice or 'Non indicato'}
 
 CAUSA:
-- Numero R.G.: {submission.numero_rg}
+- Numero R.G.: {numero_rg}
 - Parti: {submission.parti_causa or 'Non indicate'}
 - Data udienza: {data_italiana}
 - Ora udienza: {ora_str}
@@ -243,34 +251,46 @@ NOTE:
 {submission.note or 'Nessuna nota'}
 
 ---
-Documenti allegati: {submission.documents.count()}
-File calendario (.ics) allegato.
+Documenti allegati: {documents}
 """
+    if attachments:
+        body += "File calendario (.ics) allegato.\n"
     
     try:
         email = EmailMultiAlternatives(
-            subject=subject,
+            subject=one_line(subject),
             body=body,
-            from_email=studio['email'],
-            to=[studio['email']],
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[studio_inbox()],
             reply_to=[submission.email],
         )
-        # Allega il file iCal
-        email.attach(ical_filename, ical_content, 'text/calendar')
+        for attachment in attachments:
+            email.attach(*attachment)
         # Allega i documenti caricati dall'utente
-        for doc in submission.documents.all():
+        for doc in () if retry else submission.documents.all():
             try:
                 doc.file.open('rb')
-                email.attach(doc.original_filename, doc.file.read(), None)
+                email.attach(one_line(doc.original_filename), doc.file.read(), None)
                 doc.file.close()
             except Exception as doc_err:
-                print(f"Errore allegando documento {doc.original_filename}: {doc_err}")
+                logger.error(f"Documento n. {doc.pk} non allegato all'email: {type(doc_err).__name__}")
         email.send()
+        sent['studio'] = True
     except Exception as e:
-        print(f"Errore invio email domiciliazione: {e}")
+        logger.error(f"Email allo studio non inviata per la domiciliazione n. {submission.pk}: {type(e).__name__}")
+    if sent['studio']:
+        submission.studio_notified_at = timezone.now()
+        DomiciliazioniSubmission.objects.filter(pk=submission.pk).update(
+            studio_notified_at=submission.studio_notified_at)
+    if retry:
+        return sent
     
     # Email di avviso all'avvocato
-    confirm_subject = f"Avviso richiesta domiciliazione - R.G. {submission.numero_rg}"
+    confirm_subject = f"Avviso richiesta domiciliazione - R.G. {numero_rg}"
+    calendar_note = """
+In allegato si trova il file calendario (.ics) da aggiungere al proprio calendario.
+Sarà inviato un promemoria automatico il giorno prima e 2 ore prima dell'udienza.
+""" if attachments else ''
     confirm_body = f"""Gentile Collega {submission.nome_avvocato},
 
 La tua richiesta di domiciliazione è stata ricevuta correttamente.
@@ -278,34 +298,29 @@ La tua richiesta di domiciliazione è stata ricevuta correttamente.
 RIEPILOGO:
 - Tribunale/Attività: {tribunale_display}
 - Servizio: {tipo_display}
-- R.G.: {submission.numero_rg}
+- R.G.: {numero_rg}
 - Data udienza: {data_italiana}
 - Ora: {ora_str}
 
 Ti confermeremo la presa in carico al più presto.
-
-In allegato si trova il file calendario (.ics) da aggiungere al proprio calendario.
-Sarà inviato un promemoria automatico il giorno prima e 2 ore prima dell'udienza.
-
+{calendar_note}
 Cordiali saluti,
 -- 
-{studio['name']}
-{studio['address']}
-Email: {studio['email']}
-PEC: {studio['email_pec']}
-Mobile: {studio['phone']}
-Web: {studio['website']}
+{signature(studio)}
 """
     
     try:
         confirm_email = EmailMultiAlternatives(
-            subject=confirm_subject,
+            subject=one_line(confirm_subject),
             body=confirm_body,
-            from_email=studio['email'],
+            from_email=settings.DEFAULT_FROM_EMAIL,
             to=[submission.email],
+            reply_to=studio['reply_to'],
         )
-        # Allega il file iCal
-        confirm_email.attach(ical_filename, ical_content, 'text/calendar')
+        for attachment in attachments:
+            confirm_email.attach(*attachment)
         confirm_email.send()
+        sent['client'] = True
     except Exception as e:
-        print(f"Errore invio email avviso: {e}")
+        logger.error(f"Email al cliente non inviata per la domiciliazione n. {submission.pk}: {type(e).__name__}")
+    return sent

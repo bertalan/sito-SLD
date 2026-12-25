@@ -2,41 +2,12 @@
 Generatore file iCal per udienze domiciliazioni.
 """
 from datetime import datetime, timedelta
-from django.conf import settings
 import hashlib
 
-# Mapping tribunali per indirizzo
-TRIBUNALI_INDIRIZZI = {
-    'roma': 'Tribunale di Roma, Viale Giulio Cesare 52, 00192 Roma RM',
-    'corte_appello': "Corte d'Appello di Roma, Piazza Cavour, 00193 Roma RM",
-    'gdp': 'Giudice di Pace di Roma, Viale Giulio Cesare 78, 00192 Roma RM',
-    'tar': 'TAR Lazio, Via Flaminia 189, 00196 Roma RM',
-    'unep': 'Ufficio UNEP di Roma, Viale Giulio Cesare 52, 00192 Roma RM',
-}
+from django.utils import timezone
+from django.utils.text import get_valid_filename
 
-
-def _get_studio_settings():
-    """Recupera le impostazioni studio da SiteSettings o fallback su settings.py."""
-    try:
-        from sld_project.models import SiteSettings
-        site_settings = SiteSettings.get_current()
-        return {
-            'name': site_settings.lawyer_name or getattr(settings, 'STUDIO_NAME', 'Avv. Mario Rossi'),
-            'studio_name': site_settings.studio_name or "Studio Legale",
-            'phone': site_settings.phone or getattr(settings, 'STUDIO_PHONE', '+39 06 12345678'),
-            'mobile_phone': site_settings.mobile_phone or '',
-            'email': site_settings.email or getattr(settings, 'STUDIO_EMAIL', 'info@example.com'),
-            'website': site_settings.website or getattr(settings, 'STUDIO_WEBSITE', 'www.example.com'),
-        }
-    except Exception:
-        return {
-            'name': getattr(settings, 'STUDIO_NAME', 'Avv. Mario Rossi'),
-            'studio_name': "Studio Legale",
-            'phone': getattr(settings, 'STUDIO_PHONE', '+39 06 12345678'),
-            'mobile_phone': '',
-            'email': getattr(settings, 'STUDIO_EMAIL', 'info@example.com'),
-            'website': getattr(settings, 'STUDIO_WEBSITE', 'www.example.com'),
-        }
+from sld_project.mail import escape_ical, get_studio, ical_name, invitation_lines
 
 
 def generate_domiciliazione_ical(submission):
@@ -61,33 +32,19 @@ def generate_domiciliazione_ical(submission):
         f"dom-{submission.id}-{submission.data_udienza}-{submission.numero_rg}".encode()
     ).hexdigest()[:32]
     
-    # Tribunale display
-    tribunale_display = {
-        'lecce': 'Tribunale di Lecce',
-        'brindisi': 'Tribunale di Brindisi',
-        'taranto': 'Tribunale di Taranto',
-        'bari': 'Tribunale di Bari',
-    }.get(submission.tribunale, submission.tribunale)
+    tribunale_display = submission.get_tribunale_display()
     
     # Location
-    location = TRIBUNALI_INDIRIZZI.get(submission.tribunale, tribunale_display)
+    location = tribunale_display
     if submission.sezione:
         location += f" - {submission.sezione}"
     
-    # Tipo udienza display
-    tipo_display = {
-        'civile': 'Udienza Civile',
-        'penale': 'Udienza Penale',
-        'lavoro': 'Udienza Lavoro',
-        'famiglia': 'Udienza Famiglia',
-        'esecuzioni': 'Esecuzioni',
-        'fallimentare': 'Fallimentare',
-        'volontaria': 'Volontaria Giurisdizione',
-        'altro': 'Altro',
-    }.get(submission.tipo_udienza, submission.tipo_udienza)
+    tipo_display = submission.get_tipo_udienza_display()
     
     # Recupera impostazioni studio
-    studio = _get_studio_settings()
+    studio = get_studio()
+    uid, method, organizer = invitation_lines(studio, uid)
+    signed_by = '\n'.join(filter(None, [studio['studio_name'], studio['phone'], studio['email']]))
     
     # Descrizione dettagliata
     description = f"""DOMICILIAZIONE - {tribunale_display}
@@ -110,53 +67,47 @@ NOTE:
 {submission.note or 'Nessuna nota'}
 
 ---
-{studio['studio_name']}
-{studio['phone']}
-{studio['email']}"""
+{signed_by}"""
     
-    # Escape caratteri speciali per iCal
-    def escape_ical(text):
-        return text.replace('\\', '\\\\').replace('\n', '\\n').replace(',', '\\,').replace(';', '\\;')
-    
+    numero_rg = escape_ical(submission.numero_rg)
+
     # Timestamp creazione
-    dtstamp = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+    dtstamp = timezone.now().strftime('%Y%m%dT%H%M%SZ')
     
     # Summary
     summary = f"Udienza {submission.numero_rg} - {tribunale_display}"
     
     ical_content = f"""BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//{studio['studio_name']}//Domiciliazioni//IT
+PRODID:-//{escape_ical(studio['studio_name'])}//Domiciliazioni//IT
 CALSCALE:GREGORIAN
-METHOD:REQUEST
-BEGIN:VEVENT
-UID:{uid}@{studio['website'].replace('www.', '')}
+{method}BEGIN:VEVENT
+{uid}
 DTSTAMP:{dtstamp}
 DTSTART:{format_datetime(start_dt)}
 DTEND:{format_datetime(end_dt)}
 SUMMARY:{escape_ical(summary)}
 LOCATION:{escape_ical(location)}
 DESCRIPTION:{escape_ical(description)}
-ORGANIZER;CN={studio['studio_name']}:mailto:{studio['email']}
-ATTENDEE;CN={escape_ical(submission.nome_avvocato)};RSVP=TRUE:mailto:{submission.email}
+{organizer}ATTENDEE;CN={ical_name(submission.nome_avvocato)};RSVP=TRUE:mailto:{submission.email}
 STATUS:CONFIRMED
 TRANSP:OPAQUE
 PRIORITY:1
 BEGIN:VALARM
 TRIGGER:-P1D
 ACTION:DISPLAY
-DESCRIPTION:Promemoria: Udienza domani - R.G. {submission.numero_rg}
+DESCRIPTION:Promemoria: Udienza domani - R.G. {numero_rg}
 END:VALARM
 BEGIN:VALARM
 TRIGGER:-PT2H
 ACTION:DISPLAY
-DESCRIPTION:Promemoria: Udienza tra 2 ore - R.G. {submission.numero_rg}
+DESCRIPTION:Promemoria: Udienza tra 2 ore - R.G. {numero_rg}
 END:VALARM
 BEGIN:VALARM
 TRIGGER:-PT2H
 ACTION:EMAIL
-SUMMARY:Promemoria: Udienza tra 2 ore - R.G. {submission.numero_rg}
-DESCRIPTION:L'udienza presso {tribunale_display} inizierà tra 2 ore.
+SUMMARY:Promemoria: Udienza tra 2 ore - R.G. {numero_rg}
+DESCRIPTION:L'udienza presso {escape_ical(tribunale_display)} inizierà tra 2 ore.
 ATTENDEE:mailto:{submission.email}
 END:VALARM
 END:VEVENT
@@ -169,4 +120,4 @@ def generate_domiciliazione_ical_filename(submission):
     """Genera il nome del file iCal per la domiciliazione."""
     date_str = submission.data_udienza.strftime('%Y%m%d')
     rg_clean = submission.numero_rg.replace('/', '-').replace(' ', '')
-    return f"udienza-{submission.tribunale}-{rg_clean}-{date_str}.ics"
+    return get_valid_filename(f"udienza-{submission.tribunale}-{rg_clean}-{date_str}.ics")

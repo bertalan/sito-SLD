@@ -1,30 +1,29 @@
 {% comment %}
-Widget Accessibilità - Conformità WCAG 2.0 / Legge Stanca / D.Lgs. 33/2013
-Fornisce controlli per ipovedenti e utenti con disabilità visive.
+Widget Accessibilità: controlli per ipovedenti e utenti con disabilità visive.
 {% endcomment %}
 
 <!-- Container pulsanti accessibilità (posizione dinamica) -->
-<div id="a11y-buttons" class="a11y-widget fixed z-[9996] flex flex-col items-center gap-2 transition-all duration-300
+<div id="a11y-buttons" class="a11y-widget fixed z-[9998] flex flex-col items-center gap-2 transition-all duration-300
     right-4 sm:right-6
     bottom-4">
     <!-- Pulsante Reset Emergenza (singolo click = reset accessibilità + cookie) -->
     <button id="a11y-emergency-reset" 
-            class="w-9 h-9 sm:w-10 sm:h-10 bg-red-600 text-white shadow-lg hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-400 flex items-center justify-center rounded"
+            class="bg-red-600 text-white shadow-lg hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-400 flex items-center justify-center rounded"
             aria-label="Reset tutte le impostazioni (accessibilità e cookie)"
             title="Reset Completo"
             onclick="if(confirm('Vuoi resettare tutte le impostazioni (accessibilità e preferenze cookie)?')) { localStorage.removeItem('a11y_preferences'); document.cookie = 'cookie_consent=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'; location.reload(); }">
-        <span class="text-xs font-bold">R</span>
+        <span class="font-bold">R</span>
     </button>
     
     <!-- Pulsante Toggle Accessibilità -->
     <button id="a11y-toggle" 
-            class="w-11 h-11 sm:w-12 sm:h-12 bg-brand-black text-white rounded-full shadow-lg hover:bg-brand-accent transition-colors focus:outline-none focus:ring-4 focus:ring-brand-accent/50 flex items-center justify-center"
-            aria-label="Apri pannello accessibilità"
+            class="bg-brand-black text-brand-white rounded-full shadow-lg hover:bg-brand-accent transition-colors focus:outline-none focus:ring-4 focus:ring-brand-accent/50 flex items-center justify-center"
+            aria-label="Opzioni di accessibilità"
             aria-expanded="false"
             aria-controls="a11y-panel"
-            title="Opzioni Accessibilità">
+            title="Opzioni di accessibilità">
         <!-- SVG inline per garantire visibilità sempre -->
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
             <circle cx="12" cy="12" r="3"></circle>
         </svg>
@@ -33,14 +32,13 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
 
 <!-- Pannello Accessibilità (posizione dinamica) -->
 <div id="a11y-panel" 
-     class="a11y-widget fixed z-[9995] bg-white border-2 border-brand-black shadow-2xl opacity-0 pointer-events-none transition-all duration-300 transform translate-x-4
+     class="a11y-widget fixed z-[9999] bg-brand-white border-2 border-brand-black shadow-2xl opacity-0 pointer-events-none transition-all duration-300 transform translate-x-4
      w-[calc(100vw-2rem)] sm:w-80
      right-4 sm:right-20
-     bottom-4
-     max-h-[70vh] overflow-hidden"
+     bottom-4 overflow-hidden"
      role="dialog"
+     tabindex="-1"
      aria-labelledby="a11y-panel-title"
-     aria-modal="true"
      hidden>
     
     <div class="p-4 border-b-2 border-brand-black bg-brand-silver">
@@ -58,24 +56,24 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         <p class="text-xs text-brand-gray mt-1">Personalizza la visualizzazione del sito</p>
     </div>
     
-    <div class="p-4 space-y-4 max-h-96 overflow-y-auto">
+    <div class="p-4 space-y-4 min-h-0 overflow-y-auto">
         
         <!-- Dimensione Testo -->
         <div class="space-y-2">
-            <label class="text-sm font-semibold text-brand-black flex items-center">
+            <span id="a11y-size-title" class="text-sm font-semibold text-brand-black flex items-center">
                 <i data-lucide="type" class="w-4 h-4 mr-2 text-brand-accent" aria-hidden="true"></i>
                 Dimensione Testo
-            </label>
-            <div class="flex items-center space-x-2" role="group" aria-label="Controlli dimensione testo">
+            </span>
+            <div class="flex items-center space-x-2" role="group" aria-labelledby="a11y-size-title">
                 <button data-a11y-action="font-decrease" 
                         class="flex-1 py-2 px-3 bg-brand-silver hover:bg-brand-gray/30 text-brand-black font-bold text-lg transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent"
-                        aria-label="Riduci dimensione testo">
+                        aria-label="A- Riduci dimensione testo">
                     A-
                 </button>
                 <span id="a11y-font-size" class="flex-1 text-center text-sm font-medium text-brand-gray" aria-live="polite">100%</span>
                 <button data-a11y-action="font-increase" 
                         class="flex-1 py-2 px-3 bg-brand-silver hover:bg-brand-gray/30 text-brand-black font-bold text-lg transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent"
-                        aria-label="Aumenta dimensione testo">
+                        aria-label="A+ Aumenta dimensione testo">
                     A+
                 </button>
             </div>
@@ -83,27 +81,24 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         
         <!-- Alto Contrasto -->
         <div class="space-y-2">
-            <label class="text-sm font-semibold text-brand-black flex items-center">
+            <span id="a11y-contrast-title" class="text-sm font-semibold text-brand-black flex items-center">
                 <i data-lucide="contrast" class="w-4 h-4 mr-2 text-brand-accent" aria-hidden="true"></i>
                 Contrasto
-            </label>
-            <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Selezione modalità contrasto">
+            </span>
+            <div class="grid grid-cols-3 gap-2" role="group" aria-labelledby="a11y-contrast-title">
                 <button data-a11y-action="contrast-normal" 
-                        class="py-2 px-3 bg-white border-2 border-brand-gray/30 hover:border-brand-accent text-brand-black text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-contrast-btn"
-                        role="radio"
-                        aria-checked="true">
+                        class="py-2 px-3 bg-brand-white border-2 border-brand-gray/30 hover:border-brand-accent text-brand-black text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-contrast-btn"
+                        aria-pressed="true">
                     Normale
                 </button>
                 <button data-a11y-action="contrast-high" 
                         class="py-2 px-3 bg-black border-2 border-black text-white text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-contrast-btn"
-                        role="radio"
-                        aria-checked="false">
+                        aria-pressed="false">
                     Alto
                 </button>
                 <button data-a11y-action="contrast-inverted" 
                         class="py-2 px-3 bg-yellow-300 border-2 border-black text-black text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-contrast-btn"
-                        role="radio"
-                        aria-checked="false">
+                        aria-pressed="false">
                     Invertito
                 </button>
             </div>
@@ -122,8 +117,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                         role="switch"
                         aria-checked="false"
                         class="relative w-11 h-6 bg-brand-gray/30 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-switch"
-                        aria-label="Attiva evidenziazione link">
-                    <span class="absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform shadow"></span>
+                        aria-label="Evidenzia Link">
+                    <span class="absolute left-1 top-1 w-4 h-4 bg-brand-white rounded-full transition-transform shadow"></span>
                 </button>
             </label>
             
@@ -137,8 +132,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                         role="switch"
                         aria-checked="false"
                         class="relative w-11 h-6 bg-brand-gray/30 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-switch"
-                        aria-label="Attiva focus potenziato">
-                    <span class="absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform shadow"></span>
+                        aria-label="Focus Potenziato">
+                    <span class="absolute left-1 top-1 w-4 h-4 bg-brand-white rounded-full transition-transform shadow"></span>
                 </button>
             </label>
             
@@ -152,8 +147,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                         role="switch"
                         aria-checked="false"
                         class="relative w-11 h-6 bg-brand-gray/30 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-switch"
-                        aria-label="Blocca animazioni">
-                    <span class="absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform shadow"></span>
+                        aria-label="Blocca Animazioni">
+                    <span class="absolute left-1 top-1 w-4 h-4 bg-brand-white rounded-full transition-transform shadow"></span>
                 </button>
             </label>
             
@@ -167,8 +162,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                         role="switch"
                         aria-checked="false"
                         class="relative w-11 h-6 bg-brand-gray/30 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-switch"
-                        aria-label="Attiva modalità lettura">
-                    <span class="absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform shadow"></span>
+                        aria-label="Modalità Lettura">
+                    <span class="absolute left-1 top-1 w-4 h-4 bg-brand-white rounded-full transition-transform shadow"></span>
                 </button>
             </label>
             
@@ -182,8 +177,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                         role="switch"
                         aria-checked="false"
                         class="relative w-11 h-6 bg-brand-gray/30 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent a11y-switch"
-                        aria-label="Attiva cursore grande">
-                    <span class="absolute left-1 top-1 w-4 h-4 bg-white rounded-full transition-transform shadow"></span>
+                        aria-label="Cursore Grande">
+                    <span class="absolute left-1 top-1 w-4 h-4 bg-brand-white rounded-full transition-transform shadow"></span>
                 </button>
             </label>
             
@@ -192,20 +187,12 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         <!-- Reset -->
         <div class="pt-3 border-t border-brand-gray/20">
             <button data-a11y-action="reset" 
-                    class="w-full py-2 px-4 bg-brand-gray/20 hover:bg-brand-accent hover:text-white text-brand-black text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent flex items-center justify-center">
+                    class="w-full py-2 px-4 bg-brand-gray/20 hover:bg-brand-accent hover:text-brand-white text-brand-black text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent flex items-center justify-center">
                 <i data-lucide="rotate-ccw" class="w-4 h-4 mr-2" aria-hidden="true"></i>
                 Ripristina Impostazioni
             </button>
         </div>
         
-    </div>
-    
-    <!-- Footer con info conformità -->
-    <div class="p-3 bg-brand-silver border-t-2 border-brand-black text-xs text-brand-gray">
-        <p class="flex items-center">
-            <i data-lucide="shield-check" class="w-3 h-3 mr-1 text-green-600" aria-hidden="true"></i>
-            Conforme WCAG 2.0 AA
-        </p>
     </div>
 </div>
 
@@ -214,6 +201,18 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
     /* ═══════════════════════════════════════════════════════════════════════════
        POSIZIONAMENTO RESPONSIVE DEI PULSANTI ACCESSIBILITÀ
        ═══════════════════════════════════════════════════════════════════════════ */
+    
+    /* In pixel: col testo ingrandito non devono crescere fino a uscire dallo schermo */
+    #a11y-buttons { gap: 8px; }
+    #a11y-emergency-reset { width: 36px; height: 36px; font-size: 12px; }
+    #a11y-toggle { width: 44px; height: 44px; }
+    #a11y-panel { max-width: calc(100vw - 6rem); max-height: calc(100vh - 32px); }
+    #a11y-panel:not([hidden]) { display: flex; flex-direction: column; }
+    
+    /* Telefono girato: affiancati, sopra il banner non c'è altro posto */
+    @media (max-height: 480px) {
+        #a11y-buttons { flex-direction: row; }
+    }
     
     /* Mobile: pulsanti più piccoli, più vicini al bordo */
     @media (max-width: 639px) {
@@ -224,6 +223,7 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
             right: 0.75rem !important;
             left: 0.75rem !important;
             width: auto !important;
+            max-width: none;
         }
     }
     
@@ -241,17 +241,41 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         }
     }
     
+    /* Chi si sposta con Tab non finisce sotto la barra, il banner o i pulsanti fissi. Le misure
+       le aggiorna updateWidgetPosition */
+    html {
+        scroll-padding-top: calc(var(--fixed-top, 80px) + 16px);
+        scroll-padding-bottom: calc(var(--fixed-bottom, 0px) + 16px);
+    }
+    /* I link a una sezione ("Lo Studio") arrivano dove sono sempre arrivati */
+    main, main section[id] { scroll-margin-top: calc(-16px - var(--fixed-top, 80px)); }
+    /* In fondo alla pagina il banner coprirebbe il footer senza lasciare spazio per scorrere */
+    body { padding-bottom: var(--banner-height, 0px); }
+    /* Dentro il banner i pulsanti restano in basso e, col testo grande, coprirebbero il link */
+    #cookie-banner { scroll-padding-bottom: var(--banner-buttons, 0px); }
+    
+    /* Finestra bassissima, come a zoom 400%: la barra scorre via e il banner lascia vedere la pagina */
+    @media (max-height: 340px) {
+        #nav, #demo-banner { position: absolute; }
+        #cookie-banner { max-height: 50vh; }
+        #cookie-banner .sticky { position: static; }
+    }
+    /* Testo ingrandito in una finestra bassa: fra barra e banner deve restare spazio per la pagina */
+    @media (min-height: 400px) and (max-height: 600px) {
+        body.a11y-large-text #cookie-banner { max-height: 50vh; }
+    }
+    
     /* Switch toggle attivo */
     .a11y-switch[aria-checked="true"] {
-        background-color: var(--brand-accent, #e91e63);
+        background-color: var(--brand-accent);
     }
     .a11y-switch[aria-checked="true"] span {
         transform: translateX(1.25rem);
     }
     
     /* Pulsante contrasto attivo */
-    .a11y-contrast-btn[aria-checked="true"] {
-        outline: 3px solid var(--brand-accent, #e91e63);
+    .a11y-contrast-btn[aria-pressed="true"] {
+        outline: 3px solid var(--brand-accent);
         outline-offset: 2px;
     }
     
@@ -259,68 +283,29 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
        CLASSI DI ACCESSIBILITÀ APPLICATE AL BODY
        ═══════════════════════════════════════════════════════════════════════════ */
     
-    /* Escludi il widget accessibilità e il cookie banner da tutti gli effetti */
-    .a11y-widget,
-    .a11y-widget *,
-    #cookie-banner,
-    #cookie-banner * {
-        filter: none !important;
-        pointer-events: auto !important;
-    }
-    
-    /* Cookie banner: forza colori originali */
-    #cookie-banner {
-        background-color: #0a0a0a !important;
-        color: #fff !important;
-    }
-    #cookie-banner button {
-        pointer-events: auto !important;
-        cursor: pointer !important;
-    }
-    #cookie-banner .text-brand-gray {
-        color: #6b7280 !important;
-    }
-    #cookie-banner .text-brand-accent,
-    #cookie-banner a.text-brand-accent {
-        color: #e91e63 !important;
-    }
-    #cookie-banner .bg-brand-accent {
-        background-color: #e91e63 !important;
-        color: #fff !important;
-    }
+    /* I filtri vanno sulle singole parti, MAI sul body: un filtro su un antenato
+       sgancia gli elementi fissi dalla finestra (barra, menu, pannello, banner
+       cookie) e li porta in fondo alla pagina. */
     
     /* Alto Contrasto */
-    body.a11y-contrast-high {
+    body.a11y-contrast-high :is(#nav, #mobile-menu > *, main > *) {
         filter: contrast(1.25);
     }
-    body.a11y-contrast-high *:not(.a11y-widget):not(.a11y-widget *):not(#cookie-banner):not(#cookie-banner *) {
+    body.a11y-contrast-high :is(#nav, #mobile-menu, main) * {
         border-color: #000 !important;
     }
     
-    /* Contrasto Invertito (giallo/nero) */
-    body.a11y-contrast-inverted {
-        filter: invert(1) hue-rotate(180deg);
-    }
-    body.a11y-contrast-inverted img:not(.a11y-widget img),
-    body.a11y-contrast-inverted video:not(.a11y-widget video),
-    body.a11y-contrast-inverted iframe:not(.a11y-widget iframe) {
+    /* Contrasto Invertito: il footer e il banner cookie sono già scuri. Foto e
+       mappe si girano due volte, cioè restano com'erano; il logo in alto no,
+       perché sul nero non si leggerebbe */
+    body.a11y-contrast-inverted :is(#nav, #mobile-menu > *, main > *),
+    body.a11y-contrast-inverted main :is(img, video, iframe) {
         filter: invert(1) hue-rotate(180deg);
     }
     
-    /* Mantieni widget e banner sempre leggibili - NON applicare filtri */
-    body.a11y-contrast-high .a11y-widget,
-    body.a11y-contrast-high #cookie-banner,
-    body.a11y-contrast-high #cookie-banner * {
-        filter: none !important;
-    }
-    body.a11y-contrast-inverted .a11y-widget {
-        /* Inverti di nuovo per tornare ai colori normali */
-        filter: invert(1) hue-rotate(180deg) !important;
-    }
-    /* Cookie banner: NON invertire, mantieni colori originali */
-    body.a11y-contrast-inverted #cookie-banner,
-    body.a11y-contrast-inverted #cookie-banner * {
-        filter: none !important;
+    /* Il grigio dei riquadri scuri, girato, sarebbe troppo chiaro */
+    body.a11y-contrast-inverted main .text-brand-gray-on-dark {
+        color: #b0b0b0 !important;
     }
     
     /* ═══════════════════════════════════════════════════════════════════════════
@@ -332,8 +317,8 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
     body.a11y-contrast-high footer * {
         color: #fff !important;
     }
-    body.a11y-contrast-high footer .text-brand-gray,
-    body.a11y-contrast-high footer .text-brand-gray * {
+    body.a11y-contrast-high footer .text-brand-gray-on-dark,
+    body.a11y-contrast-high footer .text-brand-gray-on-dark * {
         color: #ccc !important;
     }
     body.a11y-contrast-high footer a {
@@ -348,25 +333,31 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         border-color: #ff0 !important;
     }
     
-    /* Contrasto invertito: footer */
-    body.a11y-contrast-inverted footer {
-        filter: invert(1) hue-rotate(180deg);
-    }
-    
-    /* Evidenzia Link */
+    /* Evidenzia Link: anche il testo dentro il link, che può avere un suo colore */
     body.a11y-highlight-links a {
         background-color: #ff0 !important;
-        color: #000 !important;
         text-decoration: underline !important;
         outline: 2px solid #000 !important;
         padding: 2px 4px !important;
     }
+    body.a11y-highlight-links a,
+    body.a11y-highlight-links a * {
+        color: #000 !important;
+    }
+    /* Vince sui colori che l'alto contrasto dà ai link del footer */
+    body.a11y-contrast-high.a11y-highlight-links footer :is(a, a *) {
+        color: #000 !important;
+    }
+    body.a11y-highlight-links a:focus-visible {
+        outline: 4px solid var(--brand-accent) !important;
+        outline-offset: 2px !important;
+    }
     
-    /* Focus Potenziato */
-    body.a11y-enhanced-focus *:focus {
-        outline: 4px solid var(--brand-accent, #e91e63) !important;
+    /* Focus Potenziato. main riceve il focus a ogni clic sul testo: non va segnato */
+    body.a11y-enhanced-focus *:focus:not(main) {
+        outline: 4px solid var(--brand-accent) !important;
         outline-offset: 4px !important;
-        box-shadow: 0 0 0 8px rgba(233, 30, 99, 0.3) !important;
+        box-shadow: 0 0 0 8px color-mix(in srgb, var(--brand-accent) 30%, transparent) !important;
     }
     
     /* Blocca Animazioni */
@@ -376,44 +367,127 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         transition: none !important;
     }
     
-    /* Modalità Lettura */
-    body.a11y-reading-mode nav,
-    body.a11y-reading-mode footer,
-    body.a11y-reading-mode aside,
-    body.a11y-reading-mode .hero,
-    body.a11y-reading-mode [class*="bg-brand-"],
-    body.a11y-reading-mode [class*="bg-gradient"] {
+    /* Modalità Lettura: solo il sito, non questo pannello né il banner cookie */
+    body.a11y-reading-mode,
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer),
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) :is([class*="bg-brand-"], [class*="bg-gradient"]) {
         background: #fff !important;
     }
-    body.a11y-reading-mode {
-        background: #fff !important;
-    }
-    body.a11y-reading-mode main {
-        max-width: 800px;
-        margin: 0 auto;
-        padding: 2rem;
-    }
-    body.a11y-reading-mode * {
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) * {
         color: #222 !important;
         background-image: none !important;
     }
-    body.a11y-reading-mode img {
-        max-width: 100%;
-        height: auto;
+    body.a11y-reading-mode main {
+        width: 100%;
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2rem 0;
+    }
+    /* Pulsanti, giorno e ora scelti si riconoscono dal colore: resta */
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) .bg-brand-accent {
+        background: var(--brand-accent) !important;
+    }
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) :is(a, button).bg-brand-black {
+        background: var(--brand-black) !important;
+    }
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) :is(.bg-brand-accent, .bg-brand-accent *, :is(a, button).bg-brand-black, :is(a, button).bg-brand-black *) {
+        color: var(--brand-white) !important;
+    }
+    /* I giorni non disponibili del calendario */
+    body.a11y-reading-mode :is(#nav, #mobile-menu, main, footer) .text-brand-gray-muted {
+        color: var(--brand-gray-muted) !important;
     }
     
-    /* Cursore Grande */
+    /* Dopo la lettura, che altrimenti lascerebbe strisce bianche ai lati */
+    body.a11y-contrast-inverted,
+    body.a11y-contrast-inverted :is(#mobile-menu, main) {
+        background: #000 !important;
+    }
+    body.a11y-contrast-inverted.a11y-reading-mode footer {
+        filter: invert(1);
+    }
+    
+    /* Riquadri a scelta (modalità della consulenza): qui lo sfondo tenue della
+       scelta sparisce e il bordo è uguale per tutti */
+    body:is(.a11y-contrast-high, .a11y-reading-mode) main .peer:checked + div {
+        outline: 3px solid var(--brand-accent);
+        outline-offset: 1px;
+    }
+    /* Il campo vero è nascosto: il focus si mostra sul riquadro */
+    main .peer:focus-visible + div,
+    body.a11y-enhanced-focus main .peer:focus + div {
+        outline: 4px solid var(--brand-black);
+        outline-offset: 2px;
+    }
+    
+    /* Testo ingrandito: le parole lunghe vanno a capo invece di uscire di lato */
+    body.a11y-large-text :is(#mobile-menu, main, footer, #cookie-banner, #a11y-panel) {
+        overflow-wrap: anywhere;
+    }
+    body.a11y-large-text :is(main, footer) :is(h1, h2, h3) {
+        hyphens: auto;
+        hyphenate-limit-chars: 12;
+    }
+    body.a11y-large-text #nav > div {
+        height: auto;
+        min-height: 80px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+    }
+    /* I numeri dei giorni non si spezzano */
+    body.a11y-large-text #calendar :is(button, span) {
+        overflow-wrap: normal;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    /* Ore e durate: tante colonne quante ne entrano senza spezzare i numeri */
+    body.a11y-large-text main :is(.grid-cols-4, div:has(> .duration-btn)) {
+        grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+    }
+    body.a11y-large-text :is(.time-btn, .duration-btn) {
+        padding-left: 4px;
+        padding-right: 4px;
+    }
+    /* Home: il titolo è centrato nello schermo e, crescendo, finiva sotto la barra */
+    body.a11y-large-text main .min-h-screen {
+        padding-top: 130px;
+    }
+    body.a11y-large-text main h1 {
+        margin-top: 0;
+    }
+    /* Sul telefono i margini non crescono con il testo: lo spazio serve alle parole */
+    @media (max-width: 639px) {
+        body.a11y-large-text :is(main, footer) :is(.px-4, .px-6, .px-8, .p-6, .p-8) {
+            padding-left: 16px;
+            padding-right: 16px;
+        }
+        /* I titoli, già grandi, crescono finché ci sta la parola più lunga */
+        body.a11y-large-text main h1.text-3xl { font-size: min(1.875rem, 13vw); }
+        body.a11y-large-text main h1.text-4xl { font-size: min(2.25rem, 11.5vw); }
+        body.a11y-large-text :is(main h1, footer h2).text-5xl { font-size: min(3rem, 13vw); }
+    }
+    /* Le voci non stanno più nella barra: si passa al menu del telefono */
+    body.a11y-compact-nav #nav .md\:flex {
+        display: none;
+    }
+    body.a11y-compact-nav #mobile-toggle {
+        display: block;
+    }
+    @media (min-width: 768px) {
+        body.a11y-compact-nav :is(main h1, footer h2) {
+            font-size: 3rem;
+        }
+    }
+    
+    /* Cursore Grande: bordo bianco per vederlo anche sul nero. I due numeri dopo
+       l'immagine sono la punta del disegno, cioè il punto in cui si clicca */
     body.a11y-large-cursor,
     body.a11y-large-cursor * {
-        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='%23000'%3E%3Cpath d='M4 4l16 8-8 2-2 8z'/%3E%3C/svg%3E") 0 0, auto !important;
+        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='-1 -1 26 26' fill='%23000' stroke='%23fff'%3E%3Cpath d='M4 4l16 8-8 2-2 8z'/%3E%3C/svg%3E") 9 9, auto !important;
     }
-    body.a11y-large-cursor a,
-    body.a11y-large-cursor button,
-    body.a11y-large-cursor [role="button"],
-    body.a11y-large-cursor input,
-    body.a11y-large-cursor select,
-    body.a11y-large-cursor textarea {
-        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='%23000'%3E%3Cpath d='M10 6v12h4V6h4l-6-6-6 6z'/%3E%3C/svg%3E") 12 0, pointer !important;
+    body.a11y-large-cursor :is(a, button, [role="button"], input, select, textarea),
+    body.a11y-large-cursor :is(a, button, [role="button"]) * {
+        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='-1 -1 26 26' fill='%23000' stroke='%23fff'%3E%3Cpath d='M10 6v12h4V6h4l-6-6-6 6z'/%3E%3C/svg%3E") 24 2, pointer !important;
     }
 </style>
 
@@ -494,6 +568,16 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         updateSwitch('reduce-motion', prefs.reduceMotion);
         updateSwitch('reading-mode', prefs.readingMode);
         updateSwitch('large-cursor', prefs.largeCursor);
+        
+        body.classList.toggle('a11y-large-text', prefs.fontSize > 100);
+        updateLayout();
+    }
+    
+    function updateLayout() {
+        // Le soglie di Tailwind sono in pixel e non vedono il testo ingrandito
+        document.body.classList.toggle('a11y-compact-nav',
+            prefs.fontSize > 100 && window.innerWidth * 100 / prefs.fontSize < 900);
+        updateWidgetPosition();
     }
     
     function updateSwitch(name, active) {
@@ -508,7 +592,7 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                 (action === 'contrast-normal' && prefs.contrast === 'normal') ||
                 (action === 'contrast-high' && prefs.contrast === 'high') ||
                 (action === 'contrast-inverted' && prefs.contrast === 'inverted');
-            btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+            btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
         });
     }
     
@@ -518,33 +602,32 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         const panel = document.getElementById('a11y-panel');
         const closeBtn = document.getElementById('a11y-close');
         
-        // Toggle panel
-        toggle?.addEventListener('click', () => {
-            const isOpen = !panel.hidden;
-            panel.hidden = isOpen;
-            panel.classList.toggle('opacity-0', isOpen);
-            panel.classList.toggle('pointer-events-none', isOpen);
-            panel.classList.toggle('translate-x-4', isOpen);
-            toggle.setAttribute('aria-expanded', !isOpen);
-            
-            if (!isOpen) {
-                // Refresh icons in panel
-                if (typeof lucide !== 'undefined') lucide.createIcons();
-            }
-        });
+        function setOpen(open) {
+            panel.hidden = !open;
+            ['opacity-0', 'pointer-events-none', 'translate-x-4'].forEach(name => panel.classList.toggle(name, !open));
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open && typeof lucide !== 'undefined') lucide.createIcons();
+            (open ? panel : toggle).focus({ preventScroll: true });
+        }
         
-        // Close panel
-        closeBtn?.addEventListener('click', () => {
-            panel.hidden = true;
-            panel.classList.add('opacity-0', 'pointer-events-none', 'translate-x-4');
-            toggle.setAttribute('aria-expanded', 'false');
-            toggle.focus();
+        toggle?.addEventListener('click', () => setOpen(panel.hidden));
+        closeBtn?.addEventListener('click', () => setOpen(false));
+        
+        // Uscendone con Tab si chiude: aperto coprirebbe la pagina, e sul telefono anche il suo pulsante
+        panel?.addEventListener('keydown', (e) => {
+            if (e.key !== 'Tab') return;
+            const controls = [...panel.querySelectorAll('button')];
+            const edges = e.shiftKey ? [panel, controls[0]] : [controls[controls.length - 1]];
+            if (edges.includes(document.activeElement)) {
+                e.preventDefault();
+                setOpen(false);
+            }
         });
         
         // Close on Escape
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && !panel.hidden) {
-                closeBtn?.click();
+                setOpen(false);
             }
         });
         
@@ -606,10 +689,9 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         
         // Controlla se il cookie banner è visibile
         const cookieBanner = document.getElementById('cookie-banner');
-        if (cookieBanner && !cookieBanner.classList.contains('translate-y-full')) {
-            const bannerHeight = cookieBanner.offsetHeight || 100;
-            bottomOffset = bannerHeight + 16;
-        }
+        const bannerHeight = cookieBanner && !cookieBanner.classList.contains('translate-y-full')
+            ? cookieBanner.offsetHeight || 100 : 0;
+        bottomOffset += bannerHeight;
         
         // Controlla se la Wagtail userbar è presente (solo per admin loggati)
         const wagtailUserbar = document.querySelector('[data-wagtail-userbar]') || 
@@ -626,10 +708,23 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
             }
         }
         
-        // Applica posizione
-        buttons.style.bottom = bottomOffset + 'px';
+        // Applica posizione, senza far uscire i pulsanti dal bordo alto
+        const viewportHeight = window.innerHeight;
+        const buttonsBottom = Math.max(16, Math.min(bottomOffset, viewportHeight - buttons.offsetHeight - 8));
+        buttons.style.bottom = buttonsBottom + 'px';
+        
+        const nav = document.getElementById('nav');
+        const root = document.documentElement.style;
+        root.setProperty('--fixed-top', (getComputedStyle(nav).position === 'fixed' ? nav.offsetHeight : 0) + 'px');
+        root.setProperty('--fixed-bottom', (buttonsBottom + buttons.offsetHeight) + 'px');
+        root.setProperty('--banner-height', bannerHeight + 'px');
+        root.setProperty('--banner-buttons', (cookieBanner?.querySelector('.sticky')?.offsetHeight || 0) + 'px');
         if (panel) {
-            panel.style.bottom = bottomOffset + 'px';
+            // Il pannello sta sopra il banner; se lì non c'è posto gli passa davanti
+            const minHeight = Math.min(320, viewportHeight - 32);
+            const bottom = Math.min(bottomOffset, viewportHeight - 16 - minHeight);
+            panel.style.bottom = bottom + 'px';
+            panel.style.maxHeight = (viewportHeight - bottom - 16) + 'px';
         }
     }
     
@@ -645,10 +740,12 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
                 attributes: true, 
                 attributeFilter: ['class', 'style'] 
             });
+            // Cambia altezza con "Personalizza" e con la dimensione del testo
+            new ResizeObserver(updateWidgetPosition).observe(cookieBanner);
         }
         
         // Aggiorna anche su resize
-        window.addEventListener('resize', updateWidgetPosition);
+        window.addEventListener('resize', updateLayout);
         
         // Aggiorna periodicamente per la userbar Wagtail (caricata dinamicamente)
         let attempts = 0;
@@ -659,20 +756,17 @@ Fornisce controlli per ipovedenti e utenti con disabilità visive.
         }, 500);
     }
     
+    // Subito: DOMContentLoaded aspetta gli script esterni, e nel frattempo
+    // la pagina si vedrebbe senza le preferenze scelte
+    loadPrefs();
+    applyPrefs();
+    
     // Init
     document.addEventListener('DOMContentLoaded', () => {
-        loadPrefs();
-        applyPrefs();
         setupEventHandlers();
         setupPositionObserver();
         // Delay iniziale per dare tempo al banner di animare
         setTimeout(updateWidgetPosition, 600);
     });
-    
-    // Applica subito se DOM già pronto
-    if (document.readyState !== 'loading') {
-        loadPrefs();
-        applyPrefs();
-    }
 })();
 </script>

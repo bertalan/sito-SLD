@@ -74,15 +74,18 @@ def custom_404_view(request, exception=None):
     
     # Recupera gli articoli recenti
     recent_articles = []
+    articles_index = None
     try:
-        from articles.models import ArticlePage
+        from articles.models import ArticleIndexPage, ArticlePage
         recent_articles = ArticlePage.objects.live().order_by('-first_published_at')[:3]
+        articles_index = ArticleIndexPage.objects.live().first()
     except Exception:
         pass
     
     return render(request, "404.html", {
         "service_areas": service_areas,
         "recent_articles": recent_articles,
+        "articles_index": articles_index,
     }, status=404)
 
 

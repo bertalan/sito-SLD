@@ -20,11 +20,12 @@ def sync_google_calendar_in_background():
     """
     def _sync():
         try:
-            from .google_calendar import sync_google_calendar_events
-            sync_google_calendar_events()
+            from .google_calendar import BACKGROUND_TIMEOUT, sync_google_calendar_events
+            sync_google_calendar_events(timeout=BACKGROUND_TIMEOUT)
             logger.debug("Google Calendar sync completato in background")
         except Exception as e:
-            logger.error(f"Errore nel sync Google Calendar in background: {e}")
+            # Solo il tipo: il testo può riportare l'indirizzo iCal, che è segreto
+            logger.error(f"Errore nel sync Google Calendar in background: {type(e).__name__}")
     
     # Lancia in thread daemon (non blocca lo shutdown)
     thread = threading.Thread(target=_sync, daemon=True)

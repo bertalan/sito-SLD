@@ -1,9 +1,9 @@
 # Guida Personalizzazione Sito Studio Legale
 
 ## Stack
-- Django 5.2 + Wagtail CMS + TailwindCSS
+- Django 5.2.20 + Wagtail 8.1.1 + TailwindCSS, Python 3.12
 - Docker: `docker compose up -d`
-- Test: `docker compose exec web python manage.py test`
+- Test: `docker compose exec web python -m pytest` (vedi README, sezione Test)
 
 ## ⚠️ Importante: Configurazione Centralizzata
 
@@ -23,9 +23,19 @@ studio_name, lawyer_name, logo, favicon
 > **logo**: immagine SVG/PNG caricata in Wagtail **Images** (non Documents)
 > **favicon**: immagine ICO/PNG/SVG per l'icona del browser
 
+### 📧 Email
+```python
+email        # Email visibile ai clienti: sito, firma delle email, inviti di calendario, risposte dei clienti
+email_pec    # PEC visibile ai clienti: sito e firma delle email
+alert_email  # Email che riceve gli avvisi del sito: obbligatoria, i clienti non la vedono
+```
+
+> Ogni campo fa una cosa sola: se `alert_email` è vuoto gli avvisi non partono e nei log c'è un errore.
+> La casella che **spedisce** è un'altra cosa: si configura nel `.env` (`EMAIL_*` e `DEFAULT_FROM_EMAIL`).
+
 ### 📞 Contatti
 ```python
-email, email_pec, phone, mobile_phone
+phone, mobile_phone
 ```
 
 ### 📍 Sede
@@ -51,8 +61,7 @@ jitsi_room_prefix
 
 **In SiteSettings** (Admin → Impostazioni → Impostazioni Studio):
 ```python
-booking_slot_duration  # Durata slot in minuti (default: 30)
-booking_price_cents    # Prezzo in centesimi (es: 6000 = €60)
+booking_price_cents    # Prezzo della durata minima in centesimi (es: 6000 = €60), almeno 1000
 ```
 
 **In `.env`**:
@@ -61,7 +70,7 @@ booking_price_cents    # Prezzo in centesimi (es: 6000 = €60)
 PAYMENT_MODE=sandbox
 
 # Stripe (sandbox | live | off)
-STRIPE_MODE=sandbox
+STRIPE_MODE=off
 STRIPE_PUBLIC_KEY=pk_test_xxx
 STRIPE_SECRET_KEY=sk_test_xxx
 STRIPE_WEBHOOK_SECRET=whsec_xxx
@@ -73,9 +82,10 @@ PAYPAL_CLIENT_SECRET=xxx
 ```
 
 **Modalità flessibile**:
+- Una modalità che manca vale `off`; una scritta male ferma `manage.py check` e `migrate`
 - Se `STRIPE_MODE=off`: pulsante Stripe nascosto
 - Se `PAYPAL_MODE=off`: pulsante PayPal nascosto
-- Se **entrambi** `off`: pagamento differito via email (pulsante "Richiedi appuntamento")
+- Se **entrambi** `off`: il checkout non contatta nessun fornitore e tiene la richiesta come lead, stato "Da ricontattare"
 
 **PaymentConfig** (`booking/payment_config.py`):
 ```python
@@ -100,12 +110,6 @@ config.paypal_mode        # 'sandbox', 'live', 'off'
 {% endif %}
 ```
 
-### 📧 Email SMTP
-```python
-email_host, email_port, email_use_tls
-email_host_user, email_host_password, email_from_address
-```
-
 ### 📜 Pagine Legali
 ```python
 privacy_policy, terms_conditions
@@ -121,8 +125,10 @@ matomo_url, matomo_site_id  # Matomo
 ```
 
 ### 📅 Google Calendar
-```python
-google_calendar_ical_url, google_calendar_cache_ttl
+Si configura nel `.env`, perché l'indirizzo contiene un codice segreto:
+```bash
+GOOGLE_CALENDAR_ICAL_URL=https://calendar.google.com/calendar/ical/xxx/basic.ics
+GOOGLE_CALENDAR_CACHE_TTL=120  # secondi
 ```
 
 **Accesso nei template:**
@@ -136,34 +142,15 @@ google_calendar_ical_url, google_calendar_cache_ttl
 from sld_project.models import SiteSettings
 settings = SiteSettings.get_current()
 # oppure
-settings.get_contact_dict()  # ritorna dict con tutti i campi
+settings.get_contact_dict()  # ritorna dict con i dati visibili ai clienti
 ```
 
-## Helper _get_studio_settings()
+## Dati dello studio in email e calendario
 
-Presente in 4 file per email/iCal:
-- `booking/email_service.py`
-- `booking/ical.py`
-- `domiciliazioni/ical.py`
-- `domiciliazioni/views.py`
-
-Pattern standard:
-```python
-def _get_studio_settings():
-    try:
-        from sld_project.models import SiteSettings
-        s = SiteSettings.get_current()
-        return {
-            'name': s.lawyer_name,
-            'studio_name': s.studio_name,
-            'phone': s.phone,
-            'mobile_phone': s.mobile_phone,
-            'email': s.email,
-            # ...altri campi
-        }
-    except:
-        return {fallback values}
-```
+`sld_project/mail.py`, usato da `booking` e `domiciliazioni`:
+- `get_studio()`: dati da mostrare ai clienti. Un campo vuoto resta vuoto e chi lo usa lo omette
+- `signature(studio)`: firma delle email
+- `studio_inbox()`: destinatario degli avvisi allo studio (`alert_email`)
 
 ## Template Filter b64encode
 
@@ -184,16 +171,8 @@ def b64encode(value):
 | Domiciliazioni | `domiciliazioni.DomiciliazioniPage` | `domiciliazioni` || Articoli | `articles.ArticleIndexPage` | `articoli` |
 ## Domiciliazioni - Tribunali
 
-`domiciliazioni/models.py` - TRIBUNALE_CHOICES:
-```python
-[('roma', 'Tribunale di Roma'),
- ('corte_appello', "Corte d'Appello di Roma"),
- ('gdp', 'Giudice di Pace di Roma'),
- ('tar', 'TAR Lazio'),
- ('unep', 'Ufficio UNEP di Roma')]
-```
-
-Indirizzi in `domiciliazioni/ical.py` - TRIBUNALI_INDIRIZZI
+Impostazioni Studio → Domiciliazioni, un ufficio per riga nel formato `codice|Nome`. Il nome
+compare nel modulo, nelle email e come luogo negli inviti di calendario.
 
 ## Demo Data
 
@@ -266,13 +245,13 @@ docker compose exec web python manage.py makemigrations <app>
 
 | Cosa | File |
 |------|------|
-| Logo | `sld_project/static/images/StudioLegale.svg` |
+| Logo | SiteSettings → `logo` (immagine caricata dall'admin; se manca non viene mostrato) |
 | Footer | `sld_project/templates/includes/footer.html` |
 | Nav | `sld_project/templates/includes/navigation.html` |
 | Hero | `home/templates/home/home_page.html` |
 | SEO | `home/templatetags/seo_tags.py` |
 | Privacy/Terms | SiteSettings → `privacy_policy`, `terms_conditions` (contenuto da DB) |
-| Colori | TailwindCSS: `brand-black`, `brand-white`, `brand-gray`, `brand-silver`, `brand-accent` |
+| Colori | SiteSettings → pannello Colori. Nei template solo le classi `brand-*`: `brand-black`, `brand-white`, `brand-gray`, `brand-silver`, `brand-accent`; su sfondo scuro `brand-gray-on-dark` e `brand-accent-on-dark`, per i testi attenuati `brand-gray-muted` |
 
 ## Icone
 

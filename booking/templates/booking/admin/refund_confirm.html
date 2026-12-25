@@ -7,6 +7,10 @@
     {% include "wagtailadmin/shared/header.html" with title="Rimborsa Pagamento" icon="warning" %}
 
     <div class="nice-padding">
+        {% if is_demo_mode %}
+        <p class="help-block help-warning"><strong>Modalità demo:</strong> il rimborso sarà simulato. Nessun denaro sarà restituito e il cliente non riceverà email.</p>
+        {% endif %}
+
         <!-- Helper: Come funziona il rimborso -->
         <div class="w-panel">
             <div class="w-panel__header">

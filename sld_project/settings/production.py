@@ -3,9 +3,15 @@ Production settings for sld_project.
 
 Security headers and HTTPS enforcement enabled.
 """
+from django.core.exceptions import ImproperlyConfigured
+
 from .base import *
 
 DEBUG = False
+
+# In demo si conferma senza incassare: va scelta, non può essere il risultato di una dimenticanza
+if os.environ.get('PAYMENT_MODE', '').strip().lower() not in ('live', 'sandbox', 'demo'):
+    raise ImproperlyConfigured("PAYMENT_MODE manca o non è valida nel file .env: usare live, sandbox o demo.")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SECURITY SETTINGS

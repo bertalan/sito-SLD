@@ -1,14 +1,32 @@
 """
 Validatori condivisi per il progetto.
 """
+import logging
+
 try:
     import magic
     MAGIC_AVAILABLE = True
 except ImportError:
+    # Manca il pacchetto python-magic oppure la libreria di sistema libmagic
     MAGIC_AVAILABLE = False
     
+from django.core.checks import Error, register
 from django.core.exceptions import ValidationError
 from django.utils.deconstruct import deconstructible
+
+logger = logging.getLogger(__name__)
+
+
+@register()
+def check_libmagic(app_configs, **kwargs):
+    if MAGIC_AVAILABLE:
+        return []
+    return [Error(
+        "libmagic non è disponibile: il sito rifiuta tutti gli allegati.",
+        hint="Installa la libreria (apt-get install libmagic1, brew install libmagic) "
+             "e il pacchetto python-magic.",
+        id='sld_project.E001',
+    )]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -55,6 +73,11 @@ MAGIC_BYTES = {
     b'MM\x00*': 'image/tiff',  # Big-endian TIFF
 }
 
+UNVERIFIABLE_FILE = (
+    "Al momento non è possibile controllare il contenuto degli allegati, quindi il file "
+    "non è stato accettato. Riprova più tardi oppure contatta lo studio."
+)
+
 
 @deconstructible
 class FileValidator:
@@ -92,11 +115,10 @@ class FileValidator:
                 f"Tipo di file non permesso. Estensioni consentite: {allowed_list}"
             )
         
-        # 3. Verifica MIME type reale con libmagic (se disponibile)
+        # 3. Verifica MIME type reale con libmagic: senza verifica il file non si accetta
         if not MAGIC_AVAILABLE:
-            # Se magic non è installato, verifica solo estensione
-            # NOTA: Per sicurezza massima, installa libmagic1 e python-magic
-            return
+            logger.error("Allegato rifiutato: libmagic non è disponibile")
+            raise ValidationError(UNVERIFIABLE_FILE)
         
         expected_mime = self.allowed_extensions[ext]
         
@@ -109,8 +131,8 @@ class FileValidator:
             # Usa python-magic per rilevare il tipo reale
             detected_mime = magic.from_buffer(file_head, mime=True)
         except Exception:
-            # Se magic fallisce, usa solo verifica estensione
-            return
+            logger.exception("Allegato rifiutato: errore di libmagic")
+            raise ValidationError(UNVERIFIABLE_FILE)
         
         # Verifica che il MIME type corrisponda
         valid_mimes = [expected_mime]
@@ -130,9 +152,8 @@ class FileValidator:
         
         if detected_mime not in valid_mimes:
             raise ValidationError(
-                f"Il contenuto del file non corrisponde all'estensione. "
-                f"Estensione: {ext}, tipo rilevato: {detected_mime}. "
-                f"Assicurati di caricare un file valido."
+                f"Il contenuto del file non corrisponde all'estensione {ext}. "
+                f"Apri il documento, salvalo di nuovo nel formato giusto e riprova."
             )
         
         # 4. Verifica magic bytes per tipi critici

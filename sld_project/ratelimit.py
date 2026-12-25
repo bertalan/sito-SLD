@@ -11,15 +11,11 @@ from django_ratelimit.exceptions import Ratelimited
 
 def get_client_ip(request):
     """
-    Get the real client IP, considering proxy headers.
+    Indirizzo del cliente. X-Real-IP lo scrive nginx; X-Forwarded-For invece contiene
+    anche quello che manda il cliente, quindi non va usato. Con nginx su socket Unix
+    REMOTE_ADDR è vuoto.
     """
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        # Take the first IP (client IP) from the chain
-        ip = x_forwarded_for.split(',')[0].strip()
-    else:
-        ip = request.META.get('REMOTE_ADDR')
-    return ip
+    return request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR')
 
 
 def ratelimit_json(rate='10/m', key='ip', block=True):

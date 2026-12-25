@@ -5,6 +5,33 @@ Tutte le modifiche significative a questo progetto sono documentate in questo fi
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/),
 e questo progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [2.0.0] - 2026-12-25
+
+### 📦 Versioni
+- Wagtail 6.4.1 → 8.1.1, Django 5.2.9 → 5.2.20, Pillow 11.1 → 13.0.0, Gunicorn 27.0.1, icalendar 7.3.3
+- Dipendenze di produzione e di test in due file di lock con le impronte dei pacchetti
+
+### ✨ Nuove Funzionalità
+- Se il pagamento non parte la richiesta resta salvata come "Da ricontattare" e lo studio riceve un avviso
+- Impostazioni Studio: colori con controllo della leggibilità, email che riceve gli avvisi, prezzo della consulenza
+- Comando `test_paypal` per verificare le credenziali
+- Ricerca in italiano: trova singolare e plurale
+
+### ♿ Accessibilità (obiettivo WCAG 2.2 AA)
+- Calendario, allegati e pannello Accessibilità si usano da tastiera
+- Gli errori dei moduli stanno accanto ai campi, i dati scritti non si perdono
+- I titoli delle pagine non saltano livelli
+
+### 🔒 Security
+- Gli allegati dei clienti stanno in `private_media/` e si scaricano solo dall'admin
+- Azioni dell'admin protette da permessi, webhook Stripe con segreto obbligatorio, niente dati dei clienti nei log
+
+### ⚠️ Breaking Changes
+- Il prezzo si scrive in Impostazioni Studio: `BOOKING_PRICE_CENTS` del `.env` viene copiato una volta da `migrate`, poi non è più letto
+- "Durata slot" e "Cache Google Calendar" non sono più nell'admin: valgono `BOOKING_SLOT_DURATION` e `GOOGLE_CALENDAR_CACHE_TTL` del `.env`
+- Domiciliazioni: numero R.G. e data dell'udienza obbligatori per tutte le voci, tranne quella con codice `unep`
+- Servono le nuove regole Nginx per gli allegati e gli indici da ricostruire: vedi `UPGRADE.md`
+
 ## [1.4.0] - 2026-01-04
 
 ### ✨ Nuove Funzionalità

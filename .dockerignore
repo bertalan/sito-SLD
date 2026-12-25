@@ -1,5 +1,6 @@
 # Django project
 /media/
+/private_media/
 /static/
 *.sqlite3
 /brief/
@@ -38,3 +39,15 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+
+# Segreti: nell'immagine non devono entrare
+.env
+.env.*
+!.env.example
+.git
+
+# STAGE locale (segreti e media)
+/stage/
+
+# Appunti e strumenti privati
+/rudo/

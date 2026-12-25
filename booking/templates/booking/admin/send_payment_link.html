@@ -7,6 +7,10 @@
     {% include "wagtailadmin/shared/header.html" with title="Invia Link Pagamento" icon="mail" %}
 
     <div class="nice-padding">
+        {% if is_demo_mode %}
+        <p class="help-block help-warning"><strong>Modalità demo:</strong> il cliente riceverà il link, ma il pagamento sarà simulato: non gli verrà addebitato nulla.</p>
+        {% endif %}
+
         <!-- Helper: Come funziona -->
         <div class="w-panel">
             <div class="w-panel__header">
@@ -18,7 +22,7 @@
             <div class="w-panel__content">
                 <ul class="w-help-text" style="margin: 0; padding-left: 1.5rem; line-height: 1.8;">
                     <li><strong>Link personalizzato:</strong> Verrà generato un link unico e sicuro per questo appuntamento.</li>
-                    <li><strong>Validità:</strong> Il link rimarrà valido fino a quando l'appuntamento non sarà pagato o cancellato.</li>
+                    <li><strong>Validità:</strong> Il link vale 7 giorni e mai oltre l'inizio dell'appuntamento. Se scade, il cliente legge i recapiti dello studio e puoi inviargliene uno nuovo da qui. L'orario resta comunque riservato a lui: se non paga, annulla tu l'appuntamento.</li>
                     <li><strong>Email:</strong> Il cliente riceverà un'email con il link e le istruzioni per completare il pagamento.</li>
                     <li><strong>Promemoria:</strong> Puoi inviare nuovamente il link se il cliente non ha ricevuto l'email.</li>
                 </ul>

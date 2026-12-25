@@ -11,7 +11,7 @@
             CONTATTI<span class="text-brand-accent">,</span>
         </h1>
         {% if page.intro %}
-        <div class="text-brand-gray text-lg max-w-6xl">
+        <div class="rich-text text-brand-gray text-lg max-w-6xl">
             {{ page.intro|richtext }}
         </div>
         {% endif %}
@@ -26,27 +26,33 @@
                 <h2 class="text-2xl font-bold text-brand-black mb-8 uppercase tracking-wider">Dove trovarci</h2>
                 
                 <div class="space-y-6 mb-8">
+                    {% if settings.sld_project.SiteSettings.city or settings.sld_project.SiteSettings.address %}
                     <div class="flex items-start space-x-4">
                         <i data-lucide="map-pin" class="w-6 h-6 text-brand-accent flex-shrink-0 mt-1"></i>
                         <div>
-                            <h4 class="font-bold text-brand-black">{{ settings.sld_project.SiteSettings.city|default:"Roma" }}</h4>
-                            <p class="text-brand-gray">{{ settings.sld_project.SiteSettings.address|default:"Via Roma, 1 - 00100 Roma" }}</p>
+                            <h3 class="font-bold text-brand-black">{{ settings.sld_project.SiteSettings.city }}</h3>
+                            <p class="text-brand-gray">{{ settings.sld_project.SiteSettings.address }}</p>
                         </div>
                     </div>
+                    {% endif %}
+                    {% if settings.sld_project.SiteSettings.phone or settings.sld_project.SiteSettings.mobile_phone %}
                     <div class="flex items-start space-x-4">
                         <i data-lucide="phone" class="w-6 h-6 text-brand-accent flex-shrink-0 mt-1"></i>
                         <div>
-                            <p class="text-brand-gray">{{ settings.sld_project.SiteSettings.phone|default:"+39 06 12345678" }}</p>
+                            {% if settings.sld_project.SiteSettings.phone %}
+                            <p class="text-brand-gray">{{ settings.sld_project.SiteSettings.phone }}</p>
+                            {% endif %}
                             {% if settings.sld_project.SiteSettings.mobile_phone %}
                             <p class="text-brand-gray">{{ settings.sld_project.SiteSettings.mobile_phone }}</p>
                             {% endif %}
                         </div>
                     </div>
+                    {% endif %}
                     <div class="flex items-start space-x-4">
                         <i data-lucide="mail" class="w-6 h-6 text-brand-accent flex-shrink-0 mt-1"></i>
                         <div>
-                            <p class="text-brand-gray"><a href="#" data-email="{{ settings.sld_project.SiteSettings.email|b64encode }}" data-show-email class="hover:text-brand-accent transition-colors">Email Studio Legale</a></p>
-                            <p class="text-brand-gray text-sm">PEC: <a href="#" data-email="{{ settings.sld_project.SiteSettings.email_pec|b64encode }}" data-show-email class="hover:text-brand-accent transition-colors">Posta Elettronica Certificata</a></p>
+                            <p class="text-brand-gray"><a href="#" data-email="{{ settings.sld_project.SiteSettings.email|b64encode }}" data-show-email class="underline hover:text-brand-accent transition-colors">Email Studio Legale</a></p>
+                            <p class="text-brand-gray text-sm">PEC: <a href="#" data-email="{{ settings.sld_project.SiteSettings.email_pec|b64encode }}" data-show-email class="underline hover:text-brand-accent transition-colors">Posta Elettronica Certificata</a></p>
                         </div>
                     </div>
                 </div>
@@ -57,18 +63,19 @@
                         Prenota un appuntamento
                     </h3>
                     <p class="text-brand-gray mb-6">
-                        Consulenza legale di 30 minuti in presenza presso lo studio di {{ settings.sld_project.SiteSettings.city|default:"Roma" }} o in videochiamata.
+                        Consulenza legale di 30 minuti in presenza presso lo studio{% if settings.sld_project.SiteSettings.city %} di {{ settings.sld_project.SiteSettings.city }}{% endif %} o in videochiamata.
                     </p>
-                    <a href="/prenota/" class="inline-flex items-center gap-2 bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+                    <a href="/prenota/" class="inline-flex items-center gap-2 bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
                         <i data-lucide="calendar" class="w-5 h-5"></i>
                         Prenota appuntamento
                     </a>
                 </div>
             </div>
             
+            {% if settings.sld_project.SiteSettings.maps_lat and settings.sld_project.SiteSettings.maps_lng %}
             <!-- Mappa Studio -->
             <div>
-                <h2 class="text-2xl font-bold text-brand-black mb-8 uppercase tracking-wider">Studio di {{ settings.sld_project.SiteSettings.city|default:"Roma" }}</h2>
+                <h2 class="text-2xl font-bold text-brand-black mb-8 uppercase tracking-wider">Studio{% if settings.sld_project.SiteSettings.city %} di {{ settings.sld_project.SiteSettings.city }}{% endif %}</h2>
                 
                 <!-- OpenStreetMap -->
                 <div id="map" class="h-96 w-full border border-brand-gray/20 mb-6"></div>
@@ -86,12 +93,14 @@
                     </a>
                 </div>
             </div>
+            {% endif %}
         </div>
     </div>
 </section>
 {% endblock %}
 
 {% block extra_js %}
+{% if settings.sld_project.SiteSettings.maps_lat and settings.sld_project.SiteSettings.maps_lng %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // Coordinate studio
@@ -122,4 +131,5 @@ document.addEventListener('DOMContentLoaded', function() {
     }, 100);
 });
 </script>
+{% endif %}
 {% endblock %}

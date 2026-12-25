@@ -86,8 +86,6 @@ class Command(BaseCommand):
                 hero_line2="PER UNA TUTELA",
                 hero_line3="DI ELEVATA EFFICACIA",
                 hero_line4="E COMPETENZA",
-                hero_subtitle="AVVOCATO",
-                hero_accent="GIUSTIZIA.",
                 hero_location="• Roma",
                 about_title="LO STUDIO",
                 about_text="""<p>Lo Studio Legale offre assistenza legale qualificata 
@@ -372,6 +370,7 @@ class Command(BaseCommand):
             settings.lawyer_name = "Avv. Mario Rossi"
             settings.email = "info@example.com"
             settings.email_pec = "avvocato@pec.it"
+            settings.alert_email = "avvisi@example.com"
             settings.phone = "+39 06 12345678"
             settings.address = "Via Roma, 1 - 00100 Roma"
             settings.city = "Roma"

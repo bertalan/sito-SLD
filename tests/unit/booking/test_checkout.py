@@ -7,6 +7,7 @@ from unittest.mock import patch, MagicMock
 import json
 
 from booking.models import AvailabilityRule, Appointment
+from tests.factories import SiteSettingsFactory
 
 
 class PaymentGatewayTest(TestCase):
@@ -96,6 +97,7 @@ class EmailServiceTest(TestCase):
         
         mock_email = MagicMock()
         mock_email_class.return_value = mock_email
+        SiteSettingsFactory()
         
         appointment = Appointment.objects.create(
             first_name="Mario", last_name="Rossi", email="mario@example.com",

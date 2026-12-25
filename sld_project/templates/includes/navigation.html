@@ -1,9 +1,9 @@
-{% load wagtailcore_tags static wagtailsettings_tags %}
+{% load wagtailcore_tags wagtailsettings_tags %}
 {% get_settings %}
 <nav id="nav" class="fixed top-0 left-0 w-full z-[9998] transition-all duration-300 border-b bg-transparent border-transparent" role="navigation" aria-label="Navigazione principale">
     <div class="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
         <!-- Logo -->
-        <a href="/" class="flex items-end space-x-3 z-[9998]">
+        <a href="/" aria-label="{{ settings.sld_project.SiteSettings.studio_name|default:'Studio Legale' }}, pagina iniziale" class="flex items-end space-x-3 z-[9998]">
             {% if settings.sld_project.SiteSettings.logo %}
                 <img src="{{ settings.sld_project.SiteSettings.logo.file.url }}" 
                      alt="{{ settings.sld_project.SiteSettings.studio_name|default:'Studio Legale' }}" 
@@ -12,16 +12,8 @@
                      height="48"
                      loading="eager"
                      fetchpriority="high">
-            {% else %}
-                <img src="{% static 'images/StudioLegale.svg' %}" 
-                     alt="{{ settings.sld_project.SiteSettings.studio_name|default:'Studio Legale' }}" 
-                     class="h-12 w-auto"
-                     width="48"
-                     height="48"
-                     loading="eager"
-                     fetchpriority="high">
             {% endif %}
-            <span class="text-xl font-bold tracking-tighter text-brand-black hidden sm:inline -mb-[5px]">
+            <span class="text-xl font-bold tracking-tighter text-brand-black{% if settings.sld_project.SiteSettings.logo %} hidden sm:inline{% endif %} -mb-[5px]">
                 {{ settings.sld_project.SiteSettings.studio_name|default:"Studio Legale" }}
             </span>
         </a>
@@ -41,21 +33,26 @@
                 aria-label="Apri menu di navigazione"
                 aria-expanded="false"
                 aria-controls="mobile-menu">
-            <i data-lucide="menu" class="w-6 h-6" aria-hidden="true"></i>
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
     </div>
 </nav>
 
+<style>
+    /* Chiuso: fuori anche dal tasto Tab e dai lettori di schermo */
+    #mobile-menu.opacity-0 { visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+</style>
+
 <!-- Mobile Menu Overlay - FUORI dalla nav per evitare problemi di stacking context su iOS -->
 <div id="mobile-menu" 
      class="opacity-0 pointer-events-none transition-opacity duration-300 md:hidden"
-     style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100vw; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; z-index: 9999; background-color: #ffffff; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: auto; -webkit-overflow-scrolling: touch;"
+     style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100vw; height: 100vh; height: 100dvh; min-height: -webkit-fill-available; z-index: 9999; background-color: var(--brand-white); display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: auto; -webkit-overflow-scrolling: touch;"
      role="dialog"
      aria-label="Menu di navigazione"
      aria-modal="true">
     <!-- Pulsante chiusura mobile menu -->
     <button id="mobile-close" 
-            style="position: fixed; top: 24px; right: 24px; padding: 8px; color: #0a0a0a; background: #ffffff; border: none; cursor: pointer; z-index: 10000; border-radius: 4px;"
+            style="position: fixed; top: 24px; right: 24px; padding: 8px; color: var(--brand-black); background: var(--brand-white); border: none; cursor: pointer; z-index: 10000; border-radius: 4px;"
             aria-label="Chiudi menu di navigazione">
         <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
     </button>
@@ -66,16 +63,12 @@
             <img src="{{ settings.sld_project.SiteSettings.logo.file.url }}" 
                  alt="{{ settings.sld_project.SiteSettings.studio_name|default:'Studio Legale' }}" 
                  style="height: 48px; width: auto; margin-bottom: 8px;">
-        {% else %}
-            <img src="{% static 'images/StudioLegale.svg' %}" 
-                 alt="Studio Legale" 
-                 style="height: 48px; width: auto; margin-bottom: 8px;">
         {% endif %}
-        <a href="/#about" style="font-size: 1.5rem; font-weight: 700; color: #0a0a0a; text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Lo Studio</a>
-        <a href="/aree-attivita/" style="font-size: 1.5rem; font-weight: 700; color: #0a0a0a; text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Aree di Attività</a>
-        <a href="/domiciliazioni/" style="font-size: 1.5rem; font-weight: 700; color: #0a0a0a; text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Domiciliazioni</a>
-        <a href="/contatti/" style="font-size: 1.5rem; font-weight: 700; color: #0a0a0a; text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Contatti</a>
-        <a href="/prenota/" style="font-size: 1.5rem; font-weight: 700; color: #e91e63; text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Prenota</a>
+        <a href="/#about" style="font-size: 1.5rem; font-weight: 700; color: var(--brand-black); text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Lo Studio</a>
+        <a href="/aree-attivita/" style="font-size: 1.5rem; font-weight: 700; color: var(--brand-black); text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Aree di Attività</a>
+        <a href="/domiciliazioni/" style="font-size: 1.5rem; font-weight: 700; color: var(--brand-black); text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Domiciliazioni</a>
+        <a href="/contatti/" style="font-size: 1.5rem; font-weight: 700; color: var(--brand-black); text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Contatti</a>
+        <a href="/prenota/" style="font-size: 1.5rem; font-weight: 700; color: var(--brand-accent); text-decoration: none; letter-spacing: -0.025em; padding: 8px 0;">Prenota</a>
     </nav>
 </div>
 

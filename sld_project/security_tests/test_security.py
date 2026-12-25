@@ -1,13 +1,19 @@
 """
 Test per la sicurezza: validazione file upload e webhook Stripe.
 """
+from django.core.checks import run_checks
 from django.test import TestCase, Client, RequestFactory
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.exceptions import ValidationError
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import json
 
 from sld_project.validators import FileValidator, validate_attachment_file, validate_document_file
+from tests.stripe import active_stripe
+
+# Ricavata da questo file: vale sia nel container (/app) sia in locale
+SETTINGS_DIR = Path(__file__).resolve().parent.parent / 'settings'
 
 
 class FileValidatorSecurityTest(TestCase):
@@ -186,13 +192,37 @@ class FileValidatorSecurityTest(TestCase):
             content_type="application/pdf"
         )
         
-        # Con python-magic, dovrebbe rilevare il mismatch
-        # Se python-magic non è disponibile, potrebbe passare
-        # ma almeno verifichiamo che non crashi
-        try:
+        with self.assertRaises(ValidationError) as context:
             validate_attachment_file(fake_pdf)
-        except ValidationError:
-            pass  # Comportamento corretto con python-magic
+
+        self.assertIn("non corrisponde all'estensione", context.exception.message)
+
+    def assertUnverifiablePdfRejected(self):
+        """Un PDF valido va rifiutato, con un messaggio per il cliente e l'errore nel log."""
+        pdf_file = SimpleUploadedFile("documento.pdf", b'%PDF-1.4\n%%EOF\n')
+
+        with self.assertLogs('sld_project.validators', 'ERROR') as logs:
+            with self.assertRaises(ValidationError) as context:
+                validate_document_file(pdf_file)
+
+        self.assertIn("non è possibile controllare il contenuto", context.exception.message)
+        self.assertIn('libmagic', logs.output[0])
+
+    @patch('sld_project.validators.MAGIC_AVAILABLE', False)
+    def test_reject_file_without_libmagic(self):
+        self.assertUnverifiablePdfRejected()
+
+    @patch('sld_project.validators.magic.from_buffer', side_effect=RuntimeError('database assente'))
+    def test_reject_file_when_libmagic_fails(self, _from_buffer):
+        self.assertUnverifiablePdfRejected()
+
+    def test_system_check_reports_missing_libmagic(self):
+        def errors():
+            return [e for e in run_checks() if e.id == 'sld_project.E001']
+
+        self.assertEqual(errors(), [])
+        with patch('sld_project.validators.MAGIC_AVAILABLE', False):
+            self.assertEqual(len(errors()), 1)
 
 
 class StripeWebhookSecurityTest(TestCase):
@@ -206,6 +236,7 @@ class StripeWebhookSecurityTest(TestCase):
         # URL corretta: /prenota/webhook/
         self.webhook_url = '/prenota/webhook/'
     
+    @active_stripe
     def test_reject_missing_signature(self):
         """Verifica che richieste senza firma vengano rifiutate o ignorate in demo."""
         response = self.client.post(
@@ -222,6 +253,7 @@ class StripeWebhookSecurityTest(TestCase):
             # In demo mode, il webhook viene ignorato
             self.assertEqual(data.get('status'), 'demo_mode_ignored')
     
+    @active_stripe
     @patch('booking.views.payment_service')
     def test_reject_invalid_signature_in_live_mode(self, mock_service):
         """Verifica che richieste con firma invalida vengano rifiutate in live mode."""
@@ -244,6 +276,7 @@ class StripeWebhookSecurityTest(TestCase):
         data = json.loads(response.content)
         self.assertIn('error', data)
     
+    @active_stripe
     @patch('booking.views.payment_service')
     def test_demo_mode_ignores_webhook(self, mock_service):
         """Verifica che in demo mode il webhook venga ignorato (non processato)."""
@@ -259,6 +292,7 @@ class StripeWebhookSecurityTest(TestCase):
         data = json.loads(response.content)
         self.assertEqual(data.get('status'), 'demo_mode_ignored')
     
+    @active_stripe
     @patch('booking.views.payment_service')
     def test_valid_signature_processes_event(self, mock_service):
         """Verifica che una firma valida permetta il processing dell'evento."""
@@ -339,16 +373,18 @@ class SecurityHeadersTest(TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
             "production", 
-            "/app/sld_project/settings/production.py"
+            SETTINGS_DIR / 'production.py'
         )
         
         # Verifica che il file esista e sia leggibile
+        # (spec viene creato anche per un file inesistente, da solo non basta)
         self.assertIsNotNone(spec)
+        self.assertTrue((SETTINGS_DIR / 'production.py').is_file())
     
     def test_security_headers_configuration(self):
         """Verifica la configurazione corretta degli header di sicurezza."""
         # Leggiamo il file production.py per verificare la presenza delle impostazioni
-        with open('/app/sld_project/settings/production.py', 'r') as f:
+        with open(SETTINGS_DIR / 'production.py', 'r') as f:
             content = f.read()
         
         # Verifica HSTS
@@ -373,7 +409,7 @@ class SecurityHeadersTest(TestCase):
     
     def test_csp_policy_configuration(self):
         """Verifica che la CSP policy sia configurata correttamente."""
-        with open('/app/sld_project/settings/production.py', 'r') as f:
+        with open(SETTINGS_DIR / 'production.py', 'r') as f:
             content = f.read()
         
         # Verifica direttive CSP importanti
@@ -391,7 +427,7 @@ class AllowedHostsTest(TestCase):
     
     def test_dev_allowed_hosts_is_wildcard(self):
         """Verifica che dev.py abbia ALLOWED_HOSTS = ['*']."""
-        with open('/app/sld_project/settings/dev.py', 'r') as f:
+        with open(SETTINGS_DIR / 'dev.py', 'r') as f:
             content = f.read()
         
         self.assertIn('ALLOWED_HOSTS', content)
@@ -399,7 +435,7 @@ class AllowedHostsTest(TestCase):
     
     def test_base_allowed_hosts_from_env(self):
         """Verifica che base.py legga ALLOWED_HOSTS da .env."""
-        with open('/app/sld_project/settings/base.py', 'r') as f:
+        with open(SETTINGS_DIR / 'base.py', 'r') as f:
             content = f.read()
         
         # Deve leggere da os.environ
@@ -408,7 +444,7 @@ class AllowedHostsTest(TestCase):
     
     def test_production_does_not_override_allowed_hosts(self):
         """Verifica che production.py non sovrascriva ALLOWED_HOSTS con wildcard."""
-        with open('/app/sld_project/settings/production.py', 'r') as f:
+        with open(SETTINGS_DIR / 'production.py', 'r') as f:
             content = f.read()
         
         # Non deve contenere ALLOWED_HOSTS = ["*"]
@@ -423,7 +459,7 @@ class SecretKeyTest(TestCase):
     
     def test_base_secret_key_from_env(self):
         """Verifica che base.py legga SECRET_KEY da .env."""
-        with open('/app/sld_project/settings/base.py', 'r') as f:
+        with open(SETTINGS_DIR / 'base.py', 'r') as f:
             content = f.read()
         
         self.assertIn('SECRET_KEY', content)
@@ -431,7 +467,7 @@ class SecretKeyTest(TestCase):
     
     def test_dev_secret_key_has_fallback(self):
         """Verifica che dev.py abbia un fallback per SECRET_KEY (solo per sviluppo)."""
-        with open('/app/sld_project/settings/dev.py', 'r') as f:
+        with open(SETTINGS_DIR / 'dev.py', 'r') as f:
             content = f.read()
         
         self.assertIn('SECRET_KEY', content)
@@ -442,7 +478,7 @@ class SecretKeyTest(TestCase):
     
     def test_no_hardcoded_production_secret(self):
         """Verifica che production.py non abbia SECRET_KEY hardcoded."""
-        with open('/app/sld_project/settings/production.py', 'r') as f:
+        with open(SETTINGS_DIR / 'production.py', 'r') as f:
             content = f.read()
         
         # Non deve contenere assegnazione diretta di SECRET_KEY
@@ -468,7 +504,7 @@ class WagtailDocsSecurityTest(TestCase):
     
     def test_wagtaildocs_not_direct(self):
         """Verifica che i documenti non siano serviti direttamente (bypassing Django)."""
-        with open('/app/sld_project/settings/base.py', 'r') as f:
+        with open(SETTINGS_DIR / 'base.py', 'r') as f:
             content = f.read()
         
         # Deve avere serve_view

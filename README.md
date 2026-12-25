@@ -1,6 +1,6 @@
 # Studio Legale – SLD
 
-[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](CHANGELOG.md)
 [![License: CC BY 4.0](https://img.shields.io/badge/License-CC%20BY%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
 [![Security](https://img.shields.io/badge/security-pip--audit-green.svg)](requirements.txt)
 
@@ -151,8 +151,7 @@ docker compose exec web python manage.py setup_holidays --list
 - Preferenze salvate per 365 giorni
 - Link alla Privacy Policy integrato
 
-### ♿ Widget Accessibilità WCAG 2.0
-- Conforme a **WCAG 2.0 AA** e **Legge Stanca** (D.Lgs. 33/2013)
+### ♿ Widget Accessibilità
 - **Controlli disponibili**:
   - Dimensione testo (80%-200%)
   - Modalità contrasto: Normale, Alto, Invertito
@@ -192,7 +191,7 @@ docker compose exec web python manage.py setup_holidays --list
 
 ### 🎨 Design
 - Stile **brutalista** moderno
-- Palette: nero, bianco, grigio, magenta (#e91e63)
+- Palette: nero, bianco, grigio, magenta; si cambia solo da **Impostazioni Studio → Colori**
 - Logo SVG custom
 - Layout responsive mobile-first
 - Font: tracking-tight, uppercase headings
@@ -211,17 +210,19 @@ docker compose exec web python manage.py setup_holidays --list
 
 | Componente | Tecnologia |
 |------------|------------|
-| CMS | Wagtail 6.4.1 |
-| Backend | Django 5.2.9 |
-| Database | PostgreSQL 15 |
+| CMS | Wagtail 8.1.1 |
+| Backend | Django 5.2.20 |
+| Linguaggio | Python 3.12 (minimo 3.11) |
+| Database | PostgreSQL 16 (15 nel Docker Compose) |
 | Frontend | Tailwind CSS (CDN) |
 | Icone | Lucide |
 | Mappe | Leaflet.js + OpenStreetMap |
 | Pagamenti | Stripe, PayPal (API REST v2) |
 | Videochiamate | Jitsi Meet |
 | Container | Docker + Docker Compose |
-| Server WSGI | Gunicorn |
-| Static files | WhiteNoise |
+| Server WSGI | Gunicorn 27.0.1 |
+| Immagini | Pillow 13.0.0 |
+| File statici | Nginx |
 
 ## 🔒 Sicurezza
 
@@ -232,10 +233,11 @@ Il progetto viene regolarmente scansionato con `pip-audit`:
 # Con Docker:
 docker compose exec web pip-audit
 
-# Senza Docker (con venv attivo):
-pip-audit
+# Senza Docker, sul file di lock della produzione:
+pip-audit -r requirements.txt --no-deps
 
-# Expected: "No known vulnerabilities found"
+# Atteso al 25/12/2026: una sola segnalazione, CVE-2026-137940 di Pillow,
+# per cui non esiste ancora una versione corretta
 ```
 
 ### Misure implementate
@@ -253,7 +255,7 @@ docker compose exec web python -m pytest sld_project/security_tests/ -v
 # Senza Docker (con venv attivo):
 python -m pytest sld_project/security_tests/ -v
 
-# 28 test di sicurezza
+# 31 test di sicurezza
 ```
 
 ## Test e TDD
@@ -261,7 +263,7 @@ python -m pytest sld_project/security_tests/ -v
 Il progetto segue il metodo TDD (Test Driven Development):
 
 - **Pytest + pytest-django**: tutti i moduli hanno test automatici
-- **188+ test E2E** + **~120 test unit** su modelli, viste, pagine, pagamenti, email, iCal, SEO, GDPR, sicurezza, Matomo
+- **Circa 800 test** e **400 controlli di accessibilità nel browser** su modelli, viste, pagine, pagamenti, email, iCal, SEO, GDPR, sicurezza, Matomo
 - **Struttura test unificata**:
   ```
   tests/
@@ -270,14 +272,21 @@ Il progetto segue il metodo TDD (Test Driven Development):
   │   ├── contact/    # Form contatti, validazione email
   │   ├── home/       # SEO tags, JSON-LD
   │   └── sld_project/ # SiteSettings, coordinate
+  ├── a11y/           # Controlli di accessibilità con axe-core (browser)
   └── e2e/            # Test end-to-end Playwright
       ├── test_accessibility_widget.py
       ├── test_cookie_banner.py
       └── test_complete_interactions.py
   ```
 
+### Dipendenze
+I file `requirements.txt` (produzione) e `requirements-test.txt` (produzione più strumenti di test) sono generati con le impronte dei pacchetti: non vanno modificati a mano. Le versioni si scelgono in `requirements.in` e `requirements-test.in`; i comandi per rigenerarli sono in testa a `requirements.in`.
+
 ### Esecuzione test:
 ```sh
+# Strumenti di test (con Docker: build con --build-arg REQUIREMENTS=requirements-test.txt)
+pip install -r requirements-test.txt
+
 # Test unitari - Con Docker:
 docker compose exec web python -m pytest tests/unit/ -v
 
@@ -286,6 +295,9 @@ python -m pytest tests/unit/ -v
 
 # Test E2E (localmente, con Playwright installato)
 cd tests/e2e && pytest -v -n 4
+
+# Accessibilità con axe-core (Chromium di Playwright o Chrome, serve la rete)
+python -m pytest tests/a11y -n 2
 ```
 
 ### Copertura test:
@@ -299,13 +311,13 @@ cd tests/e2e && pytest -v -n 4
 - ✅ Servizi e aree di attività
 - ✅ Sitemap XML e robots.txt
 - ✅ Cookie banner GDPR (E2E su 6 viewport)
-- ✅ Widget accessibilità WCAG 2.0 (E2E su 6 viewport)
+- ✅ Widget accessibilità (E2E su 6 viewport)
 - ✅ Google Analytics 4 e Matomo
 - ✅ Consenso privacy nei form
 - ✅ Validazione email e PEC
 - ✅ Validazione coordinate geografiche lat/lng
 - ✅ **29 test PaymentConfig e ResendEmailBulkAction**
-- ✅ **28 test sicurezza** (headers, rate limit, file validation, secrets)
+- ✅ **31 test sicurezza** (headers, rate limit, file validation, secrets)
 
 ## Configurazione
 
@@ -325,7 +337,7 @@ POSTGRES_PASSWORD=your-db-password
 PAYMENT_MODE=sandbox
 
 # Stripe (sandbox | live | off)
-STRIPE_MODE=sandbox
+STRIPE_MODE=off
 STRIPE_PUBLIC_KEY=pk_test_xxx
 STRIPE_SECRET_KEY=sk_test_xxx
 STRIPE_WEBHOOK_SECRET=whsec_xxx
@@ -345,28 +357,31 @@ Vai su: **Admin → Impostazioni → Impostazioni Studio**
 
 | Sezione | Configurazioni |
 |---------|----------------|
-| 📋 Identità Studio | Nome studio, avvocato |
-| 📞 Contatti | Email, PEC, telefono, cellulare |
+| Identità Studio | Nome studio, avvocato, logo, icona, immagine per i social |
+| 🎨 Colori | Colori del sito, con controllo della leggibilità |
+| 📧 Email | Email e PEC visibili ai clienti, email che riceve gli avvisi |
+| 📞 Contatti | Telefono, cellulare |
 | 📍 Sede | Indirizzo, città, coordinate mappa |
 | 🌐 Web & Social | Sito, Facebook, Twitter, LinkedIn |
-| 💳 Prenotazioni | Durata slot, prezzo consulenza |
-| 📧 Email SMTP | Server, porta, credenziali |
+| 📋 Domiciliazioni | Tribunali e uffici, tipi di udienza |
+| 💳 Prenotazioni | Prezzo consulenza |
 | 📊 Analytics | Google Analytics 4, Matomo |
-| 📅 Google Calendar | Cache TTL |
 | 📹 Videochiamate | Prefisso stanze Jitsi |
 | 📄 Pagine Legali | Privacy Policy, Termini e Condizioni |
 
-> ℹ️ Le **chiavi API pagamento** (Stripe/PayPal) vanno **solo in `.env`**, non in SiteSettings.
+> ℹ️ Vanno **solo in `.env`**: chiavi di Stripe e PayPal, casella che spedisce le email (`EMAIL_*`), indirizzo e cache di Google Calendar, durata degli appuntamenti (`BOOKING_SLOT_DURATION`).
 
 
 ## Struttura progetto
 
 ```
 sito-SLD/
+├── articles/          # Articoli e approfondimenti
 ├── booking/           # Prenotazioni, pagamenti, email, iCal
 ├── contact/           # Pagina contatti, mappa
 ├── domiciliazioni/    # Form domiciliazioni legali
 ├── home/              # Homepage, modelli Wagtail
+├── search/            # Ricerca in italiano
 ├── services/          # Aree di attività
 ├── sld_project/       # Settings Django, templates base, URL
 │   ├── settings/
@@ -378,11 +393,16 @@ sito-SLD/
 │   │   ├── contact/
 │   │   ├── home/
 │   │   └── sld_project/
+│   ├── a11y/          # Accessibilità nel browser
 │   └── e2e/           # Test E2E Playwright
+├── stage/             # Copia locale di prova con Apple container
 ├── docker-compose.yml
 ├── Dockerfile
 ├── gunicorn.conf.py
-├── requirements.txt
+├── requirements.in            # Versioni scelte (produzione)
+├── requirements.txt           # Lock di produzione, generato
+├── requirements-test.in       # Strumenti di test
+├── requirements-test.txt      # Lock per i test, generato
 └── manage.py
 ```
 
@@ -423,7 +443,7 @@ docker compose exec web gunicorn sld_project.wsgi:application -c gunicorn.conf.p
 
 Il progetto include:
 - `gunicorn.conf.py` configurato per produzione
-- `whitenoise` per static files
+- file statici serviti da Nginx dalla cartella `static/`
 - Supporto proxy Nginx (X-Forwarded headers)
 
 ```sh
@@ -464,7 +484,7 @@ Il codice di questo progetto è rilasciato come template riutilizzabile per stud
 | pytest | MIT |
 
 #### Font e risorse
-- Logo: SVG personalizzabile in `sld_project/static/images/StudioLegale.svg`
+- Logo: si carica dall'admin in Impostazioni Studio
 
 ---
 
@@ -482,4 +502,4 @@ A condizione di dare **attribuzione** appropriata, fornire un link alla licenza 
 
 📄 **Per la personalizzazione avanzata**, consulta [CUSTOMIZATION_GUIDE.md](CUSTOMIZATION_GUIDE.md)
 
-Sviluppato con ❤️ e Copilot
+Sviluppato con ❤️ e giudizio

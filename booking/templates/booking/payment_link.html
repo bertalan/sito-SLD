@@ -5,6 +5,13 @@
 <section class="pt-32 pb-24 min-h-screen flex items-center bg-brand-white">
     <div class="max-w-4xl mx-auto px-6">
         
+        {% if is_demo_mode %}
+        <div class="bg-yellow-100 border border-yellow-400 text-yellow-800 px-6 py-4 rounded mb-8 max-w-md mx-auto">
+            <p class="font-bold uppercase text-sm tracking-wider">Modalità Demo</p>
+            <p class="text-sm">Il pagamento sarà simulato: non ti verrà addebitato nulla.</p>
+        </div>
+        {% endif %}
+        
         <div class="text-center mb-12">
             <i data-lucide="credit-card" class="w-16 h-16 text-brand-accent mx-auto mb-6"></i>
             <h1 class="text-4xl md:text-5xl font-bold tracking-tighter text-brand-black mb-4">
@@ -17,7 +24,7 @@
         
         <!-- Dettagli Appuntamento -->
         <div class="bg-brand-silver p-8 rounded max-w-lg mx-auto mb-8">
-            <h3 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Dettagli appuntamento</h3>
+            <h2 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Dettagli appuntamento</h2>
             <div class="space-y-2 text-brand-gray">
                 <p><strong>Data:</strong> {{ appointment.date|date:"l d F Y" }}</p>
                 <p><strong>Ora:</strong> {{ appointment.time|time:"H:i" }}</p>
@@ -33,14 +40,14 @@
         
         <!-- Metodo di Pagamento -->
         <div class="max-w-lg mx-auto">
-            <h3 class="font-bold text-brand-black mb-6 uppercase tracking-wider text-sm text-center">Scegli metodo di pagamento</h3>
+            <h2 class="font-bold text-brand-black mb-6 uppercase tracking-wider text-sm text-center">Scegli metodo di pagamento</h2>
             
             <div class="space-y-4">
                 {% if payment_method == 'stripe' %}
                 <!-- Stripe Payment -->
                 <form action="{% url 'booking:payment_link' appointment.pk %}" method="post">
                     {% csrf_token %}
-                    <input type="hidden" name="token" value="{{ appointment.payment_token }}">
+                    <input type="hidden" name="token" value="{{ token }}">
                     <input type="hidden" name="payment_method" value="stripe">
                     <button type="submit" class="w-full bg-[#635BFF] text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-[#4B45C6] transition-colors flex items-center justify-center gap-3">
                         <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
@@ -53,7 +60,7 @@
                 <!-- PayPal Payment -->
                 <form action="{% url 'booking:payment_link' appointment.pk %}" method="post">
                     {% csrf_token %}
-                    <input type="hidden" name="token" value="{{ appointment.payment_token }}">
+                    <input type="hidden" name="token" value="{{ token }}">
                     <input type="hidden" name="payment_method" value="paypal">
                     <button type="submit" class="w-full bg-[#0070BA] text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-[#003087] transition-colors flex items-center justify-center gap-3">
                         <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
@@ -66,7 +73,7 @@
                 <!-- Entrambi i metodi disponibili -->
                 <form action="{% url 'booking:payment_link' appointment.pk %}" method="post" class="space-y-4">
                     {% csrf_token %}
-                    <input type="hidden" name="token" value="{{ appointment.payment_token }}">
+                    <input type="hidden" name="token" value="{{ token }}">
                     
                     <button type="submit" name="payment_method" value="stripe" class="w-full bg-[#635BFF] text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-[#4B45C6] transition-colors flex items-center justify-center gap-3">
                         <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">

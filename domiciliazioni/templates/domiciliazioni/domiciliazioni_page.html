@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load wagtailcore_tags wagtailsettings_tags %}
+{% load static wagtailcore_tags wagtailsettings_tags %}
 {% get_settings %}
 
 {% block meta_description %}<meta name="description" content="{% if page.search_description %}{{ page.search_description }}{% elif page.intro %}{{ page.intro|striptags|truncatewords:30 }}{% else %}Servizio domiciliazioni legali - {{ settings.sld_project.SiteSettings.studio_name }}{% endif %}">{% endblock %}
@@ -7,11 +7,11 @@
 {% block content %}
 <section class="pt-32 pb-12 bg-brand-white border-b border-brand-gray/20">
     <div class="max-w-7xl mx-auto px-6">
-        <h1 class="text-5xl md:text-7xl font-bold tracking-tighter text-brand-black mb-8">
+        <h1 class="text-4xl sm:text-5xl md:text-7xl font-bold tracking-tighter text-brand-black mb-8">
             DOMICILIAZIONI<span class="text-brand-accent">,</span>
         </h1>
         {% if page.intro %}
-        <div class="text-brand-gray text-lg max-w-3xl">
+        <div class="rich-text text-brand-gray text-lg max-w-3xl">
             {{ page.intro|richtext }}
         </div>
         {% endif %}
@@ -23,10 +23,10 @@
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <!-- Tribunali coperti -->
             <div class="lg:col-span-5 bg-brand-white p-8 border border-brand-gray/20">
-                <h3 class="text-xl font-bold text-brand-black mb-6 uppercase tracking-wider">
+                <h2 class="text-xl font-bold text-brand-black mb-6 uppercase tracking-wider">
                     <i data-lucide="scale" class="inline w-5 h-5 text-brand-accent mr-2"></i>
                     Tribunali coperti
-                </h3>
+                </h2>
                 <ul class="space-y-3">
                     {% for tribunale in page.get_tribunali_list %}
                     <li class="flex items-center text-brand-gray">
@@ -34,16 +34,18 @@
                         {{ tribunale }}
                     </li>
                     {% empty %}
+                    {% for code, label in tribunale_choices %}
                     <li class="flex items-center text-brand-gray">
-                        <i data-lucide="check" class="w-4 h-4 text-brand-accent mr-2"></i>Tribunale di Roma
+                        <i data-lucide="check" class="w-4 h-4 text-brand-accent mr-2"></i>{{ label }}
                     </li>
+                    {% endfor %}
                     {% endfor %}
                 </ul>
             </div>
             
             <!-- Descrizione servizio -->
             <div class="lg:col-span-7 bg-brand-white p-8 border border-brand-gray/20">
-                <h3 class="text-xl font-bold text-brand-black mb-6 uppercase tracking-wider">Il servizio</h3>
+                <h2 class="text-xl font-bold text-brand-black mb-6 uppercase tracking-wider">Il servizio</h2>
                 {% if page.service_description %}
                 <div class="text-brand-gray prose">
                     {{ page.service_description|richtext }}
@@ -51,7 +53,7 @@
                 {% else %}
                 <p class="text-brand-gray">
                     Il servizio di domiciliazione legale consente ai colleghi avvocati di essere rappresentati 
-                    nelle udienze presso il Tribunale di Roma, con la garanzia di 
+                    nelle udienze{% if settings.sld_project.SiteSettings.city %} presso il Tribunale di {{ settings.sld_project.SiteSettings.city }}{% endif %}, con la garanzia di 
                     un'assistenza professionale e puntuale.
                 </p>
                 {% endif %}
@@ -66,6 +68,49 @@
             Richiedi domiciliazione
         </h2>
         
+        {% if problem %}
+        {# Richiesta non registrata: perché, cosa fare e i dati già scritti #}
+        <div id="richiesta-non-inviata" role="alert" tabindex="-1" class="mb-8 p-6 border-2 border-brand-accent bg-brand-white text-brand-black">
+            <p class="font-bold mb-3">La richiesta non è stata inviata.</p>
+            {% if problem.kind == 'refused' %}
+            <ul class="list-disc pl-5 mb-3 space-y-1">
+                {% for field, error in problem.errors %}<li data-field="{{ field }}">{{ error }}</li>{% endfor %}
+            </ul>
+            {% elif problem.kind == 'blocked' %}
+            <p class="mb-3">Attendi qualche secondo e inviala di nuovo.</p>
+            {% else %}
+            <p class="mb-3">Per un problema del sito non siamo riusciti a registrarla. Riprova tra qualche minuto oppure contatta lo studio.</p>
+            {% include "booking/includes/studio_contacts.html" %}
+            {% endif %}
+            <p>
+                I dati che hai scritto sono ancora nel modulo.
+                {% if problem.has_files %}Prima di inviare allega di nuovo i documenti, tutti, e conferma{% else %}Prima di inviare conferma{% endif %}
+                il consenso sulla privacy.
+            </p>
+        </div><!-- fine avviso -->
+        {{ problem.values|json_script:"dati-scritti" }}
+        <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('domiciliazione-form');
+            const values = JSON.parse(document.getElementById('dati-scritti').textContent);
+            Object.keys(values).forEach(function(name) { form.elements[name].value = values[name]; });
+            const notice = document.getElementById('richiesta-non-inviata');
+            const texts = {};
+            notice.querySelectorAll('[data-field]').forEach(function(item) {
+                const field = form.elements[item.dataset.field];
+                const link = document.createElement('a');
+                link.href = '#' + field.id;
+                link.className = 'underline';
+                link.append(...item.childNodes);
+                item.append(link);
+                texts[field.name] = (texts[field.name] || []).concat(link.textContent);
+                showFieldError(field, texts[field.name].join(' '));
+            });
+            notice.focus();
+        });
+        </script>
+        {% endif %}
+
         <form action="{{ page.url }}" method="POST" enctype="multipart/form-data" class="space-y-8" id="domiciliazione-form">
             {% csrf_token %}
             
@@ -87,35 +132,35 @@
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="nome-avvocato-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Nome e Cognome <span class="text-brand-accent">*</span>
                         </label>
-                        <input type="text" name="nome_avvocato" required
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="text" name="nome_avvocato" id="nome-avvocato-input" autocomplete="name" required
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Avv. Mario Rossi">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="ordine-appartenenza-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Ordine di appartenenza
                         </label>
-                        <input type="text" name="ordine_appartenenza"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="text" name="ordine_appartenenza" id="ordine-appartenenza-input"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Ordine Avvocati di Roma">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="email-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Email <span class="text-brand-accent">*</span>
                         </label>
-                        <input type="email" name="email" required
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="email" name="email" id="email-input" autocomplete="email" required
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="avv.rossi@email-studio.ext">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="telefono-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Telefono
                         </label>
-                        <input type="tel" name="telefono"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="tel" name="telefono" id="telefono-input" autocomplete="tel"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="+39 333 1234567">
                     </div>
                 </div>
@@ -129,11 +174,11 @@
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="tribunale-select" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Tribunale / Ufficio <span class="text-brand-accent">*</span>
                         </label>
                         <select name="tribunale" id="tribunale-select" required
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
                             <option value="">-- Seleziona --</option>
                             {% for code, label in tribunale_choices %}
                             <option value="{{ code }}">{{ label }}</option>
@@ -141,11 +186,11 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="servizio-select" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Servizio <span class="text-brand-accent">*</span>
                         </label>
                         <select name="tipo_udienza" id="servizio-select" required
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
                             <option value="">Seleziona servizio...</option>
                             {% for code, label in tipo_udienza_choices %}
                             <option value="{{ code }}">{{ label }}</option>
@@ -153,19 +198,19 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="sezione-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Sezione
                         </label>
-                        <input type="text" name="sezione"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="text" name="sezione" id="sezione-input"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Es: Sezione Civile, III Sezione Penale">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="giudice-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Giudice
                         </label>
-                        <input type="text" name="giudice"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="text" name="giudice" id="giudice-input"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Dott.ssa / Dott. ...">
                     </div>
                 </div>
@@ -179,34 +224,36 @@
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div id="numero-rg-container">
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="numero-rg-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Numero R.G. <span class="text-brand-accent rg-required">*</span>
                         </label>
                         <input type="text" name="numero_rg" id="numero-rg-input"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
-                            placeholder="Es: 1234/2025">
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                            placeholder="Es: 1234/2025" aria-describedby="rg-hint numero-rg-input-error">
+                        <p id="numero-rg-input-error" class="mt-1 text-xs font-semibold text-brand-accent"></p>
+                        <p id="rg-hint" class="mt-1 text-xs text-brand-gray">Se non c'è ancora scrivi "da assegnare".</p>
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="parti-causa-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Parti in causa
                         </label>
-                        <input type="text" name="parti_causa"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <input type="text" name="parti_causa" id="parti-causa-input"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Rossi c/ Bianchi">
                     </div>
                     <div id="data-udienza-container">
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="data-udienza-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Data udienza <span class="text-brand-accent data-required">*</span>
                         </label>
                         <input type="date" name="data_udienza" id="data-udienza-input"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="ora-udienza-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Ora udienza
                         </label>
-                        <input type="time" name="ora_udienza"
-                            class="w-full max-w-full box-border bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
+                        <input type="time" name="ora_udienza" id="ora-udienza-input"
+                            class="w-full max-w-full box-border bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors">
                     </div>
                 </div>
             </div>
@@ -219,19 +266,19 @@
                 </h3>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="attivita-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Attività da svolgere <span class="text-brand-accent">*</span>
                         </label>
-                        <textarea name="attivita_richieste" rows="3" required
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <textarea name="attivita_richieste" id="attivita-input" rows="3" required
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Es: Mera comparizione, deposito memoria ex art. 183 c.p.c., richiesta rinvio..."></textarea>
                     </div>
                     <div>
-                        <label class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
+                        <label for="note-input" class="block text-xs uppercase tracking-widest text-brand-gray mb-2">
                             Note e istruzioni particolari
                         </label>
-                        <textarea name="note" rows="3"
-                            class="w-full bg-white border border-brand-gray/30 px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
+                        <textarea name="note" id="note-input" rows="3"
+                            class="w-full bg-brand-white border border-brand-gray-muted px-4 py-3 text-brand-black focus:outline-none focus:border-brand-accent transition-colors"
                             placeholder="Eventuali istruzioni specifiche..."></textarea>
                     </div>
                 </div>
@@ -239,29 +286,39 @@
             
             <!-- Upload documenti -->
             <div class="bg-brand-silver p-6 border border-brand-gray/20">
-                <h3 class="text-lg font-bold text-brand-black mb-6 uppercase tracking-wider flex items-center gap-2">
+                <h3 id="documents-label" class="text-lg font-bold text-brand-black mb-6 uppercase tracking-wider flex items-center gap-2">
                     <i data-lucide="paperclip" class="w-5 h-5 text-brand-accent"></i>
                     Documenti Allegati
                 </h3>
-                <div>
-                    <div class="border-2 border-dashed border-brand-gray/30 p-6 text-center hover:border-brand-accent transition-colors cursor-pointer"
-                         onclick="document.getElementById('documents-input').click()">
-                        <input type="file" id="documents-input" name="documents" multiple
-                            class="hidden" accept=".pdf,.doc,.docx,.odt,.txt,.jpg,.jpeg,.png"
-                            onchange="updateFileList(this)">
+                <div class="relative">
+                    <input type="file" id="documents-input" name="documents" aria-labelledby="documents-label" multiple
+                        class="sr-only peer" accept=".pdf,.doc,.docx,.odt,.txt,.jpg,.jpeg,.png" aria-describedby="file-hint documents-input-error">
+                    <div class="border-2 border-dashed border-brand-gray-muted p-6 text-center hover:border-brand-accent transition-colors cursor-pointer">
                         <i data-lucide="upload" class="w-8 h-8 mx-auto mb-3 text-brand-gray"></i>
                         <p class="text-sm text-brand-gray">Clicca o trascina i documenti qui</p>
-                        <p class="text-xs text-brand-gray/60 mt-2">Procura, atti, memorie, documenti utili</p>
-                        <p class="text-xs text-brand-gray/60">Formati: PDF, DOC, DOCX, ODT, TXT, JPG, PNG (max 10MB per file)</p>
+                        <p class="text-xs text-brand-gray-muted mt-2">Procura, atti, memorie, documenti utili</p>
+                        <p id="file-hint" class="text-xs text-brand-gray-muted">Formati: PDF, DOC, DOCX, ODT, TXT, JPG, PNG (max 10MB per file)</p>
                     </div>
-                    <div id="file-list" class="mt-3 space-y-1"></div>
+                    <ul id="file-list" role="list" aria-label="File allegati" class="mt-3 space-y-1"></ul>
+                    <template id="file-row">
+                        <li class="flex items-center gap-2 text-sm text-brand-gray bg-brand-white px-3 py-2">
+                            <i data-lucide="file" class="w-4 h-4 flex-shrink-0 text-brand-accent"></i>
+                            <span data-file-name class="min-w-0 break-words"></span>
+                            <span data-file-size class="text-xs text-brand-gray-muted flex-shrink-0"></span>
+                            <button type="button" class="ml-auto p-1 -my-1 -mr-1 text-brand-gray hover:text-brand-accent">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </li>
+                    </template>
+                    <p id="documents-input-error" class="text-brand-accent text-xs mt-1"></p>
+                    <p id="file-status" role="status" class="sr-only"></p>
                 </div>
             </div>
             
             <!-- Consenso Privacy GDPR -->
             <div class="bg-brand-silver p-6 border border-brand-gray/20">
                 <label class="flex items-start gap-3 cursor-pointer">
-                    <input type="checkbox" name="privacy_consent" required
+                    <input type="checkbox" name="privacy_consent" id="privacy-consent" required
                         class="mt-1 w-5 h-5 accent-brand-accent cursor-pointer">
                     <span class="text-sm text-brand-gray">
                         Ho letto e accetto l'<a href="/privacy/" target="_blank" class="text-brand-accent underline hover:text-brand-black">informativa sulla privacy</a> 
@@ -270,7 +327,8 @@
                 </label>
             </div>
             
-            <button type="submit" class="w-full bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors flex items-center justify-center gap-2">
+            <p id="form-status" role="status" class="sr-only"></p>
+            <button type="submit" class="w-full bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors flex items-center justify-center gap-2">
                 <i data-lucide="send" class="w-5 h-5"></i>
                 Invia richiesta domiciliazione
             </button>
@@ -278,27 +336,9 @@
     </div>
 </section>
 
+<script src="{% static 'js/moduli.js' %}"></script>
 <script>
-function updateFileList(input) {
-    const fileList = document.getElementById('file-list');
-    fileList.innerHTML = '';
-    
-    Array.from(input.files).forEach(file => {
-        const div = document.createElement('div');
-        div.className = 'flex items-center gap-2 text-sm text-brand-gray bg-white px-3 py-2';
-        div.innerHTML = `
-            <i data-lucide="file" class="w-4 h-4 text-brand-accent"></i>
-            <span>${file.name}</span>
-            <span class="text-xs text-brand-gray/60">(${(file.size / 1024 / 1024).toFixed(2)} MB)</span>
-        `;
-        fileList.appendChild(div);
-    });
-    
-    // Reinizializza icone Lucide
-    if (typeof lucide !== 'undefined') {
-        lucide.createIcons();
-    }
-}
+setupFileZone(document.getElementById('documents-input'), { maxFileMB: 10 });
 
 // ══════════════════════════════════════════════════════════
 // Anti-bot: popola timestamp e genera proof-of-work token
@@ -320,6 +360,15 @@ function updateFileList(input) {
 
 // Logica condizionale per campi obbligatori
 document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('domiciliazione-form');
+    setupFormErrors(form);
+    form.addEventListener('submit', function(e) {
+        const problems = validateForm(form);
+        if (!problems.length) return;
+        e.preventDefault();
+        reportProblems(problems, document.getElementById('form-status'));
+    });
+    
     const tribunaleSelect = document.getElementById('tribunale-select');
     const numeroRgInput = document.getElementById('numero-rg-input');
     const dataUdienzaInput = document.getElementById('data-udienza-input');
@@ -327,7 +376,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const dataRequired = document.querySelector('.data-required');
     
     function updateRequiredFields() {
-        const isTribunale = ['roma', 'corte_appello', 'gdp', 'tar'].includes(tribunaleSelect.value);
+        const isTribunale = !['', '{{ office_without_hearing }}'].includes(tribunaleSelect.value);
         
         if (isTribunale) {
             numeroRgInput.setAttribute('required', 'required');
@@ -339,6 +388,7 @@ document.addEventListener('DOMContentLoaded', function() {
             dataUdienzaInput.removeAttribute('required');
             rgRequired.style.display = 'none';
             dataRequired.style.display = 'none';
+            [numeroRgInput, dataUdienzaInput].filter(field => field.validity.valid).forEach(clearFieldError);
         }
     }
     

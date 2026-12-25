@@ -2,36 +2,13 @@
 Generatore file iCal per appuntamenti.
 """
 from datetime import datetime, timedelta
-from django.conf import settings
 import hashlib
 
+from django.utils import timezone
 
-def _get_studio_settings():
-    """Recupera le impostazioni studio da SiteSettings o fallback su settings.py."""
-    try:
-        from sld_project.models import SiteSettings
-        site_settings = SiteSettings.get_current()
-        return {
-            'name': site_settings.lawyer_name or settings.STUDIO_NAME,
-            'studio_name': site_settings.studio_name or "Studio Legale",
-            'address': site_settings.address or settings.STUDIO_ADDRESS,
-            'phone': site_settings.phone or settings.STUDIO_PHONE,
-            'mobile_phone': site_settings.mobile_phone or '',
-            'email': site_settings.email or settings.STUDIO_EMAIL,
-            'website': site_settings.website or settings.STUDIO_WEBSITE,
-            'maps_url': site_settings.maps_url or settings.STUDIO_MAPS_URL,
-        }
-    except Exception:
-        return {
-            'name': settings.STUDIO_NAME,
-            'studio_name': "Studio Legale",
-            'address': settings.STUDIO_ADDRESS,
-            'phone': settings.STUDIO_PHONE,
-            'mobile_phone': '',
-            'email': settings.STUDIO_EMAIL,
-            'website': settings.STUDIO_WEBSITE,
-            'maps_url': settings.STUDIO_MAPS_URL,
-        }
+from sld_project.mail import (
+    contact_lines, escape_ical, get_studio, ical_name, invitation_lines, labelled, paragraph,
+)
 
 
 def generate_ical(appointment):
@@ -39,7 +16,8 @@ def generate_ical(appointment):
     Genera un file iCal (.ics) per l'appuntamento.
     Include reminder 1h prima e tutti i dettagli necessari.
     """
-    studio = _get_studio_settings()
+    studio = get_studio()
+    studio_name = escape_ical(studio['studio_name'])
     
     # Combina data e ora, usa la durata dinamica dell'appuntamento
     start_dt = datetime.combine(appointment.date, appointment.time)
@@ -51,61 +29,44 @@ def generate_ical(appointment):
     
     # UID univoco per l'evento
     uid = hashlib.sha256(f"{appointment.id}-{appointment.date}-{appointment.time}".encode()).hexdigest()[:32]
+    uid, method, organizer = invitation_lines(studio, uid)
     
     # Location e descrizione basate sul tipo di consulenza
     if appointment.consultation_type == 'video':
         location = f"Videochiamata Jitsi: {appointment.jitsi_url}"
-        description = f"""Consulenza legale in videochiamata con {studio['name']}.
+        description = f"""Consulenza legale in videochiamata con {studio['signed_by']}.
 
 Link per la videochiamata:
 {appointment.jitsi_url}
 
 Clicca sul link qualche minuto prima dell'orario previsto.
 
-Per informazioni:
-Mobile: {studio['phone']}
-Email: {studio['email']}"""
+"""
     else:
-        location = f"{studio['studio_name']} - {studio['address']}"
-        description = f"""Consulenza legale in presenza con {studio['name']}.
+        location = ' - '.join(filter(None, [studio['studio_name'], studio['address']]))
+        description = f"Consulenza legale in presenza con {studio['signed_by']}.\n\n"
+        description += paragraph(
+            'Dove trovarci:', studio['address'], labelled('Mappa', studio['maps_url']))
 
-Indirizzo:
-{studio['address']}
+    description += paragraph('Per informazioni:', *contact_lines(studio))
+    description += paragraph('Note del cliente:', appointment.notes)
 
-Come raggiungerci:
-{studio['maps_url']}
-
-Per informazioni:
-Mobile: {studio['phone']}
-Email: {studio['email']}"""
-    
-    # Note cliente se presenti
-    notes_text = ""
-    if appointment.notes:
-        notes_text = f"\\n\\nNote del cliente:\\n{appointment.notes}"
-    
-    # Escape caratteri speciali per iCal
-    def escape_ical(text):
-        return text.replace('\\', '\\\\').replace('\n', '\\n').replace(',', '\\,').replace(';', '\\;')
-    
     # Timestamp creazione
-    dtstamp = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+    dtstamp = timezone.now().strftime('%Y%m%dT%H%M%SZ')
     
     ical_content = f"""BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//{studio['studio_name']}//Prenotazioni//IT
+PRODID:-//{studio_name}//Prenotazioni//IT
 CALSCALE:GREGORIAN
-METHOD:REQUEST
-BEGIN:VEVENT
-UID:{uid}@{studio['website'].replace('www.', '')}
+{method}BEGIN:VEVENT
+{uid}
 DTSTAMP:{dtstamp}
 DTSTART:{format_datetime(start_dt)}
 DTEND:{format_datetime(end_dt)}
-SUMMARY:Consulenza legale - {studio['studio_name']}
+SUMMARY:Consulenza legale - {studio_name}
 LOCATION:{escape_ical(location)}
-DESCRIPTION:{escape_ical(description + notes_text)}
-ORGANIZER;CN={studio['studio_name']}:mailto:{studio['email']}
-ATTENDEE;CN={escape_ical(appointment.first_name)} {escape_ical(appointment.last_name)};RSVP=TRUE:mailto:{appointment.email}
+DESCRIPTION:{escape_ical(description.strip())}
+{organizer}ATTENDEE;CN={ical_name(f'{appointment.first_name} {appointment.last_name}')};RSVP=TRUE:mailto:{appointment.email}
 STATUS:CONFIRMED
 TRANSP:OPAQUE
 BEGIN:VALARM
@@ -117,7 +78,7 @@ BEGIN:VALARM
 TRIGGER:-PT1H
 ACTION:EMAIL
 SUMMARY:Promemoria: Consulenza legale tra 1 ora
-DESCRIPTION:La tua consulenza con {studio['studio_name']} inizierà tra 1 ora.
+DESCRIPTION:La tua consulenza con {studio_name} inizierà tra 1 ora.
 ATTENDEE:mailto:{appointment.email}
 END:VALARM
 END:VEVENT
@@ -130,4 +91,4 @@ def generate_ical_filename(appointment):
     """Genera il nome del file iCal."""
     date_str = appointment.date.strftime('%Y%m%d')
     time_str = appointment.time.strftime('%H%M')
-    return f"appuntamento-studio-studiolegaledemo-{date_str}-{time_str}.ics"
+    return f"appuntamento-studio-legale-{date_str}-{time_str}.ics"

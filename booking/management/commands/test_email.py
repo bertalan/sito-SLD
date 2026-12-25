@@ -4,9 +4,11 @@ Uso: python manage.py test_email [email_destinatario]
 """
 import socket
 import smtplib
-from django.core.management.base import BaseCommand
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.base import BaseCommand, CommandError
 from django.core.mail import send_mail, get_connection, EmailMessage
 from django.conf import settings
+from sld_project.mail import studio_inbox
 
 
 class Command(BaseCommand):
@@ -17,7 +19,7 @@ class Command(BaseCommand):
             'recipient',
             nargs='?',
             default=None,
-            help='Email destinatario per il test (default: STUDIO_EMAIL)'
+            help='Email destinatario per il test (default: quella che riceve gli avvisi del sito, in Impostazioni Studio)'
         )
         parser.add_argument(
             '--debug',
@@ -26,7 +28,10 @@ class Command(BaseCommand):
         )
     
     def handle(self, *args, **options):
-        recipient = options['recipient'] or settings.STUDIO_EMAIL
+        try:
+            recipient = options['recipient'] or studio_inbox()
+        except ImproperlyConfigured as e:
+            raise CommandError(e)
         verbose = options['debug']
         
         self.stdout.write("\n" + "=" * 60)
@@ -60,7 +65,6 @@ class Command(BaseCommand):
             'EMAIL_HOST_USER': settings.EMAIL_HOST_USER,
             'EMAIL_HOST_PASSWORD': '***' + settings.EMAIL_HOST_PASSWORD[-4:] if settings.EMAIL_HOST_PASSWORD else '(vuota)',
             'DEFAULT_FROM_EMAIL': settings.DEFAULT_FROM_EMAIL,
-            'STUDIO_EMAIL': settings.STUDIO_EMAIL,
             'STUDIO_NAME': settings.STUDIO_NAME,
         }
         
@@ -174,7 +178,7 @@ class Command(BaseCommand):
         try:
             # Usa il backend Django
             result = send_mail(
-                subject='[TEST] Email di prova - Studio Legale D\'Onofrio',
+                subject='[TEST] Email di prova - Studio Legale',
                 message=f"""Questa è un'email di test inviata dal sistema di prenotazione.
 
 Se ricevi questa email, la configurazione SMTP è corretta!

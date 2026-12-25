@@ -37,6 +37,13 @@ class ServiceArea(models.Model):
         return self.pages.live().first()
 
 
+# Sotto i testi lunghi, nell'editor. Sta nei pannelli e non nei campi, così non serve una migrazione
+WRITING_ADVICE = (
+    'Usa i titoli in ordine (H2, poi H3), non il grassetto al loro posto. Un link dice dove porta: '
+    '"i nostri recapiti", non "clicca qui". Per ogni immagine compila il testo alternativo.'
+)
+
+
 class ServicesIndexPage(Page):
     """Pagina indice delle aree di attività."""
     
@@ -70,7 +77,7 @@ class ServicePage(Page):
     content_panels = Page.content_panels + [
         FieldPanel('service_area'),
         FieldPanel('subtitle'),
-        FieldPanel('body'),
+        FieldPanel('body', help_text=WRITING_ADVICE),
     ]
     
     # Indicizzazione ricerca con boost

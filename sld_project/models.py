@@ -1,9 +1,19 @@
 """
 Site-wide settings editable from Wagtail admin.
 """
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 from wagtail.admin.panels import FieldPanel, MultiFieldPanel
 from wagtail.contrib.settings.models import BaseSiteSetting, register_setting
+
+from .colors import (
+    MIN_CONTRAST,
+    contrast,
+    is_hex_color,
+    lighten_for_dark,
+    lighten_while_readable,
+)
 
 
 @register_setting(icon="cog")
@@ -51,23 +61,32 @@ class SiteSettings(BaseSiteSetting):
     lawyer_name = models.CharField(
         "Nome Avvocato", 
         max_length=200, 
-        default="Avv. Mario Rossi",
+        default="",
         help_text="Nome completo con titolo"
     )
     
-    # Contatti
+    # Email: ogni campo fa una cosa sola, nessuno prende il posto di un altro
     email = models.EmailField(
-        "Email", 
+        "Email visibile ai clienti",
         default="",
         blank=True,
-        help_text="Email principale visibile ai clienti (es: info@studiolegalrossi.it)"
+        help_text="Compare sul sito, nella firma delle email e negli inviti di calendario: è qui che "
+                  "scrivono i clienti. Non riceve gli avvisi del sito."
     )
     email_pec = models.EmailField(
-        "PEC", 
+        "PEC visibile ai clienti",
         default="",
         blank=True,
-        help_text="PEC per comunicazioni ufficiali (es: avvocato.rossi@pec.ordineavvocati.it)"
+        help_text="Compare sul sito e nella firma delle email. Il sito non vi spedisce nulla."
     )
+    alert_email = models.EmailField(
+        "Email che riceve gli avvisi del sito",
+        default="",
+        help_text="Qui arrivano le nuove prenotazioni, le richieste da ricontattare, i pagamenti da "
+                  "verificare e le domiciliazioni. I clienti non la vedono."
+    )
+
+    # Contatti
     phone = models.CharField(
         "Telefono", 
         max_length=30, 
@@ -100,7 +119,7 @@ class SiteSettings(BaseSiteSetting):
     province = models.CharField(
         "Provincia/Regione",
         max_length=100,
-        default="Lazio",
+        default="",
         help_text="Provincia o regione per SEO (es: Puglia, Lazio, Lombardia)"
     )
     cap = models.CharField(
@@ -164,7 +183,8 @@ class SiteSettings(BaseSiteSetting):
     )
     
     # ═══════════════════════════════════════════════════════════════════════════
-    # COLORI BRAND
+    # COLORI
+    # I default di questi campi sono l'unico posto del codice con i colori del sito
     # ═══════════════════════════════════════════════════════════════════════════
     
     color_black = models.CharField(
@@ -182,7 +202,7 @@ class SiteSettings(BaseSiteSetting):
     color_gray = models.CharField(
         "Colore Grigio",
         max_length=7,
-        default="#6b7280",
+        default="#525252",
         help_text="Grigio per testi secondari (formato HEX: #000000)"
     )
     color_silver = models.CharField(
@@ -200,13 +220,13 @@ class SiteSettings(BaseSiteSetting):
     color_accent = models.CharField(
         "Colore Accento",
         max_length=7,
-        default="#e91e63",
-        help_text="Colore principale del brand per CTA, link e decorazioni (formato HEX: #000000)"
+        default="#cc0667",
+        help_text="Magenta, lo stesso del logo: pulsanti, link e decorazioni (formato HEX: #000000)"
     )
     color_accent_hover = models.CharField(
         "Colore Accento Hover",
         max_length=7,
-        default="#be185d",
+        default="#99054d",
         help_text="Colore accento al passaggio del mouse, tipicamente più scuro (formato HEX: #000000)"
     )
     
@@ -218,7 +238,8 @@ class SiteSettings(BaseSiteSetting):
         "Tribunali / Uffici",
         blank=True,
         default="roma|Tribunale di Roma\ncorte_appello|Corte d'Appello di Roma\ngdp|Giudice di Pace di Roma\ntar|TAR Lazio\nunep|Ufficio UNEP di Roma",
-        help_text="Una voce per riga. Formato: codice|Etichetta visibile. Es: roma|Tribunale di Roma"
+        help_text="Una voce per riga. Formato: codice|Etichetta visibile. Es: roma|Tribunale di Roma. "
+                  "Numero R.G. e data dell'udienza sono obbligatori per tutte le voci, tranne quella con codice unep"
     )
     domiciliazioni_tipi_udienza = models.TextField(
         "Tipi Udienza / Servizio",
@@ -235,7 +256,8 @@ class SiteSettings(BaseSiteSetting):
     # - STRIPE_PUBLIC_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
     # - PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_MODE
     
-    # Booking
+    # Non mostrato nell'admin: vale BOOKING_SLOT_DURATION del .env, perché cambiarla
+    # cambierebbe anche la durata degli appuntamenti già presi
     booking_slot_duration = models.PositiveIntegerField(
         "Durata slot (minuti)",
         default=30,
@@ -244,11 +266,14 @@ class SiteSettings(BaseSiteSetting):
     booking_price_cents = models.PositiveIntegerField(
         "Prezzo consulenza (centesimi)",
         default=6000,
-        help_text="ℹ️ Prezzo in centesimi: 6000 = €60,00"
+        validators=[MinValueValidator(1000, "Il prezzo va scritto in centesimi: per 60 € scrivi 6000.")],
+        help_text="Prezzo della durata minima, in centesimi: 6000 = €60,00. Due durate costano il doppio. "
+                  "Vale da subito, anche per le prenotazioni non ancora pagate"
     )
     
     # ═══════════════════════════════════════════════════════════════════════════
     # EMAIL SMTP
+    # Non più usati né mostrati nell'admin: la casella che spedisce si configura nel .env
     # ═══════════════════════════════════════════════════════════════════════════
     
     email_host = models.CharField(
@@ -314,6 +339,7 @@ class SiteSettings(BaseSiteSetting):
     
     # NOTA: google_calendar_ical_url è stato spostato in .env per sicurezza
     # (contiene un token segreto). Vedi: GOOGLE_CALENDAR_ICAL_URL
+    # Non mostrato nell'admin: vale GOOGLE_CALENDAR_CACHE_TTL del .env
     google_calendar_cache_ttl = models.PositiveIntegerField(
         "Cache Google Calendar (secondi)",
         default=600,
@@ -351,10 +377,17 @@ class SiteSettings(BaseSiteSetting):
             FieldPanel('color_white'),
             FieldPanel('color_accent'),
             FieldPanel('color_accent_hover'),
-        ], heading="🎨 Colori Brand", classname="collapsible collapsed"),
+        ], heading="🎨 Colori", classname="collapsible collapsed", help_text=(
+            "Valgono per tutto il sito e si cambiano solo qui. Un colore troppo chiaro "
+            "per essere letto non viene accettato; le varianti per gli sfondi scuri "
+            "si calcolano da sole."
+        )),
         MultiFieldPanel([
             FieldPanel('email'),
             FieldPanel('email_pec'),
+            FieldPanel('alert_email'),
+        ], heading="📧 Email"),
+        MultiFieldPanel([
             FieldPanel('phone'),
             FieldPanel('mobile_phone'),
         ], heading="Contatti"),
@@ -381,25 +414,13 @@ class SiteSettings(BaseSiteSetting):
             FieldPanel('domiciliazioni_tipi_udienza'),
         ], heading="📋 Domiciliazioni", classname="collapsible"),
         MultiFieldPanel([
-            FieldPanel('booking_slot_duration'),
             FieldPanel('booking_price_cents'),
         ], heading="💳 Prenotazioni", classname="collapsible"),
-        MultiFieldPanel([
-            FieldPanel('email_host'),
-            FieldPanel('email_port'),
-            FieldPanel('email_use_tls'),
-            FieldPanel('email_host_user'),
-            FieldPanel('email_host_password'),
-            FieldPanel('email_from_address'),
-        ], heading="📧 Email SMTP", classname="collapsible collapsed"),
         MultiFieldPanel([
             FieldPanel('ga4_measurement_id'),
             FieldPanel('matomo_url'),
             FieldPanel('matomo_site_id'),
         ], heading="📊 Analytics", classname="collapsible collapsed"),
-        MultiFieldPanel([
-            FieldPanel('google_calendar_cache_ttl'),
-        ], heading="📅 Google Calendar", classname="collapsible collapsed"),
         MultiFieldPanel([
             FieldPanel('privacy_policy'),
             FieldPanel('terms_conditions'),
@@ -474,7 +495,7 @@ class SiteSettings(BaseSiteSetting):
             return 12.496366
     
     def get_contact_dict(self):
-        """Ritorna un dizionario con tutti i dati di contatto."""
+        """Ritorna un dizionario con i dati di contatto, tutti visibili ai clienti."""
         return {
             'studio_name': self.studio_name,
             'lawyer_name': self.lawyer_name,
@@ -488,17 +509,77 @@ class SiteSettings(BaseSiteSetting):
             'website': self.website,
         }
 
-    def get_brand_colors(self):
-        """Ritorna un dizionario con i colori del brand."""
-        return {
-            'brand-black': self.color_black or '#0a0a0a',
-            'brand-dark': self.color_dark or '#1a1a1a',
-            'brand-gray': self.color_gray or '#6b7280',
-            'brand-silver': self.color_silver or '#f5f5f5',
-            'brand-white': self.color_white or '#ffffff',
-            'brand-accent': self.color_accent or '#e91e63',
-            'brand-accent-hover': self.color_accent_hover or '#be185d',
+    COLOR_FIELDS = (
+        'color_black', 'color_dark', 'color_gray', 'color_silver',
+        'color_white', 'color_accent', 'color_accent_hover',
+    )
+    # Testo e sfondo che si incontrano davvero nelle pagine
+    COLOR_PAIRS = (
+        ('color_accent', 'color_white'),
+        ('color_accent', 'color_silver'),
+        ('color_accent_hover', 'color_white'),
+        ('color_gray', 'color_white'),
+        ('color_gray', 'color_silver'),
+        ('color_black', 'color_silver'),
+        ('color_white', 'color_black'),
+        ('color_white', 'color_dark'),
+    )
+
+    def clean(self):
+        super().clean()
+        self._clean_colors()
+
+    def _clean_colors(self):
+        """
+        Rifiuta i colori illeggibili, guardando solo quelli appena cambiati:
+        chi ha già un colore fuori soglia deve poter salvare il resto.
+        """
+        saved = type(self).objects.filter(pk=self.pk).values(*self.COLOR_FIELDS).first() or {}
+        changed = [
+            field for field in self.COLOR_FIELDS
+            if getattr(self, field).lower() != saved.get(field, '').lower()
+        ]
+        errors = {
+            field: "Scrivi il colore in formato HEX: # e sei cifre, ad esempio #000000."
+            for field in changed if not is_hex_color(getattr(self, field))
         }
+        for text, background in self.COLOR_PAIRS:
+            values = getattr(self, text), getattr(self, background)
+            culprit = text if text in changed else background
+            if culprit not in changed or culprit in errors or not all(map(is_hex_color, values)):
+                continue
+            ratio = contrast(*values)
+            if ratio < MIN_CONTRAST:
+                name, other = (self._meta.get_field(f).verbose_name for f in (text, background))
+                errors[culprit] = (
+                    f"{name} ({values[0]}) non si legge bene su {other} ({values[1]}): "
+                    f"il contrasto è {self._format_ratio(ratio)}, serve almeno "
+                    f"{self._format_ratio(MIN_CONTRAST)}."
+                )
+        if errors:
+            raise ValidationError(errors)
+
+    @staticmethod
+    def _format_ratio(ratio):
+        """Due decimali per difetto: 4,499 non deve diventare 4,5."""
+        return f"{int(ratio * 100) / 100:g}".replace('.', ',')
+
+    def get_brand_colors(self):
+        """
+        I colori del sito e le varianti ricavate, con i nomi delle classi CSS.
+        Un campo vuoto vale il default del modello.
+        """
+        colors = {
+            field.replace('color_', 'brand-').replace('_', '-'):
+                getattr(self, field) or self._meta.get_field(field).default
+            for field in self.COLOR_FIELDS
+        }
+        dark = colors['brand-black'], colors['brand-dark']
+        colors['brand-accent-on-dark'] = lighten_for_dark(colors['brand-accent'], dark)
+        colors['brand-gray-on-dark'] = lighten_for_dark(colors['brand-gray'], dark)
+        colors['brand-gray-muted'] = lighten_while_readable(
+            colors['brand-gray'], colors['brand-silver'])
+        return colors
 
     def _parse_choices(self, text):
         """Parsa un campo testo in lista di tuple (codice, etichetta)."""

@@ -52,7 +52,7 @@
         font-size: 0.85rem;
     }
     
-    /* WCAG 2.2 AA compliant colors (contrast ratio >= 4.5:1) */
+    /* Testo bianco: blu e verde superano 4,5:1, l'ambra si ferma a 3,5:1 */
     .fc-event-google {
         background-color: #1a56db !important;  /* Darker blue for better contrast */
         border-color: #1e429f !important;
@@ -71,6 +71,12 @@
         color: #ffffff !important;
     }
     
+    .fc-event-lead {
+        background-color: #6b21a8 !important;
+        border-color: #581c87 !important;
+        color: #ffffff !important;
+    }
+
     .appointments-list {
         background: var(--w-color-surface-page);
         padding: 1.5rem;
@@ -119,7 +125,6 @@
         text-transform: uppercase;
     }
     
-    /* WCAG 2.2 AA compliant badge colors (contrast ratio >= 4.5:1) */
     .type-google {
         background: #1a56db;
         color: #ffffff;
@@ -161,10 +166,10 @@
         border-radius: 3px;
     }
     
-    /* WCAG 2.2 AA compliant legend colors */
     .legend-google { background: #1a56db; }
     .legend-booking { background: #057a55; }
     .legend-pending { background: #c27803; }
+    .legend-lead { background: #6b21a8; }
     
     .sync-info {
         font-size: 0.8rem;
@@ -190,6 +195,10 @@
         <div class="legend-item">
             <span class="legend-color legend-pending"></span>
             <span>Prenotazioni in attesa</span>
+        </div>
+        <div class="legend-item">
+            <span class="legend-color legend-lead"></span>
+            <span>Richieste da ricontattare (orario libero)</span>
         </div>
     </div>
     
@@ -242,7 +251,7 @@
 document.addEventListener('DOMContentLoaded', function() {
     const calendarEl = document.getElementById('calendar');
     
-    const events = {{ calendar_events_json|safe }};
+    const events = JSON.parse('{{ calendar_events_json|escapejs }}');
     
     const calendar = new FullCalendar.Calendar(calendarEl, {
         initialView: 'dayGridMonth',

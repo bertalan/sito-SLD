@@ -5,10 +5,27 @@ Gestisce STRIPE_MODE e PAYPAL_MODE con valori: sandbox | live | off
 - off: nasconde il pulsante dalla pagina prenotazione
 - sandbox: usa API di test
 - live: usa API di produzione
+Un valore mancante o sconosciuto vale off.
 
-Se entrambi sono off, il pagamento avviene in un secondo momento via link email.
+Se entrambi sono off, la richiesta resta come lead e lo studio ricontatta il cliente.
 """
+import re
+
 from django.conf import settings
+
+# Forma dei segreti veri di Stripe. I segnaposto della documentazione (whsec_xxx,
+# whsec_your_secret) sono pubblici: chi li conosce può firmare eventi falsi.
+_STRIPE_WEBHOOK_SECRET = re.compile(r'whsec_(?!(.)\1+$)[A-Za-z0-9+/=]{24,}')
+
+
+def _mode(name):
+    """Una modalità dai settings. Nel .env capitano spazi e maiuscole."""
+    return (getattr(settings, name, None) or '').strip().lower()
+
+
+def _provider_mode(name):
+    mode = _mode(name)
+    return mode if mode in ('sandbox', 'live') else 'off'
 
 
 class PaymentConfig:
@@ -26,17 +43,21 @@ class PaymentConfig:
     @property
     def stripe_mode(self) -> str:
         """Ritorna la modalità Stripe: sandbox, live, o off."""
-        return getattr(settings, 'STRIPE_MODE', 'sandbox')
+        return _provider_mode('STRIPE_MODE')
     
     @property
     def paypal_mode(self) -> str:
         """Ritorna la modalità PayPal: sandbox, live, o off."""
-        return getattr(settings, 'PAYPAL_MODE', 'sandbox')
+        return _provider_mode('PAYPAL_MODE')
     
     @property
     def payment_mode(self) -> str:
-        """Ritorna la modalità pagamento globale: demo o live."""
-        return getattr(settings, 'PAYMENT_MODE', 'demo')
+        """
+        Ritorna la modalità pagamento globale: demo o live.
+        
+        La demo conferma senza incassare, quindi vale solo se è scritta.
+        """
+        return _mode('PAYMENT_MODE') or 'live'
     
     # === Provider enabled flags ===
     
@@ -46,9 +67,26 @@ class PaymentConfig:
         return self.stripe_mode != 'off'
     
     @property
+    def stripe_webhook_secret_is_real(self) -> bool:
+        """True se la firma dei webhook è affidabile: segreto né vuoto né segnaposto."""
+        secret = getattr(settings, 'STRIPE_WEBHOOK_SECRET', '') or ''
+        return bool(_STRIPE_WEBHOOK_SECRET.fullmatch(secret))
+    
+    @property
     def paypal_enabled(self) -> bool:
         """True se PayPal è abilitato (non off)."""
         return self.paypal_mode != 'off'
+    
+    @property
+    def enabled_methods(self) -> list:
+        """Metodi di pagamento abilitati, con i nomi usati in Appointment.payment_method."""
+        return [method for method, enabled in (
+            ('paypal', self.paypal_enabled), ('stripe', self.stripe_enabled)) if enabled]
+    
+    @property
+    def default_method(self) -> str:
+        """Metodo proposto se nessuno ha scelto: PayPal, a meno che sia acceso solo Stripe."""
+        return next(iter(self.enabled_methods), 'paypal')
     
     @property
     def any_payment_enabled(self) -> bool:

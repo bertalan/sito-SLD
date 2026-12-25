@@ -1,13 +1,15 @@
 """
 Wagtail hooks per il modulo Domiciliazioni.
 """
+from django.urls import path
 from wagtail import hooks
 from wagtail.admin.menu import MenuItem, Menu, SubmenuMenuItem
 from wagtail.admin.ui.tables import Column
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet
 
-from .models import DomiciliazioniSubmission
+from sld_project.private_files import PrivateFileView
+from .models import DomiciliazioniDocument, DomiciliazioniSubmission
 
 
 class AllegatiColumn(Column):
@@ -34,6 +36,20 @@ class DomiciliazioniSubmissionViewSet(SnippetViewSet):
 
 # Registra il ViewSet personalizzato
 register_snippet(DomiciliazioniSubmissionViewSet)
+
+
+@hooks.register('register_admin_urls')
+def register_document_url():
+    """Registra l'URL per scaricare i documenti allegati."""
+    return [
+        path('domiciliazioni/document/<int:pk>/', PrivateFileView.as_view(
+            model=DomiciliazioniDocument,
+            permissions=[
+                'domiciliazioni.view_domiciliazionisubmission',
+                'domiciliazioni.change_domiciliazionisubmission',
+            ],
+        ), name='domiciliazioni_domiciliazionidocument_file'),
+    ]
 
 
 @hooks.register('register_admin_menu_item')

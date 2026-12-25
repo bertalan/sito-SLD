@@ -57,7 +57,7 @@ class InvoiceDataModelTest(TestCase):
         self.appointment.invoice_province = "LE"
         self.appointment.invoice_vat = "IT01234567890"
         self.appointment.invoice_sdi = "ABC1234"
-        self.appointment.invoice_pec = "fatture@pec.example.it"
+        self.appointment.invoice_pec = "fatture@pec.example.com"
         self.appointment.save()
         
         # Ricarica dal database
@@ -141,7 +141,7 @@ class TestInvoiceDataInEmail:
             invoice_province="LE",
             invoice_vat="IT01234567890",
             invoice_sdi="ABC1234",
-            invoice_pec="pec@example.it"
+            invoice_pec="pec@example.com"
         )
         
         mail.outbox = []

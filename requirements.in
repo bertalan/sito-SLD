@@ -1,0 +1,38 @@
+# Dipendenze di produzione. Dopo ogni modifica rigenerare i due file di lock:
+#   uv pip compile requirements.in -o requirements.txt --universal --python-version 3.12 --generate-hashes
+#   uv pip compile requirements-test.in -o requirements-test.txt --universal --python-version 3.12 --generate-hashes
+
+# Wagtail CMS
+wagtail==8.1.1
+
+# Django
+Django==5.2.20
+
+# Database
+psycopg2-binary==2.9.13
+
+# Environment
+dj-database-url==2.3.0
+python-dotenv==1.2.4
+
+# Payment gateways
+stripe==14.1.0
+# PayPal: usa requests + API REST v2 (SDK deprecata rimossa)
+
+# Forms & uploads
+django-widget-tweaks==1.5.0
+python-magic==0.4.27  # File type validation
+
+# Security
+django-ratelimit==4.1.0  # Rate limiting for forms
+
+# Production
+gunicorn==27.0.1
+whitenoise==6.12.0
+
+# Image processing
+Pillow==13.0.0
+
+# Google Calendar
+icalendar==7.3.3
+requests==2.34.2

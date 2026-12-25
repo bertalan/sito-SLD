@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% load wagtailcore_tags static wagtailsettings_tags %}
+{% load wagtailcore_tags wagtailsettings_tags %}
 {% get_settings %}
 
-{% block meta_description %}<meta name="description" content="{% if page.search_description %}{{ page.search_description }}{% else %}{{ settings.sld_project.SiteSettings.studio_name }} - {{ settings.sld_project.SiteSettings.lawyer_name }} - {{ settings.sld_project.SiteSettings.city }}. Assistenza legale professionale.{% endif %}">{% endblock %}
+{% block meta_description %}<meta name="description" content="{% if page.search_description %}{{ page.search_description }}{% else %}{{ settings.sld_project.SiteSettings.studio_name }}{% if settings.sld_project.SiteSettings.lawyer_name %} - {{ settings.sld_project.SiteSettings.lawyer_name }}{% endif %}{% if settings.sld_project.SiteSettings.city %} - {{ settings.sld_project.SiteSettings.city }}{% endif %}. Assistenza legale professionale.{% endif %}">{% endblock %}
 
 {% block body_class %}template-homepage{% endblock %}
 
@@ -27,15 +27,7 @@
             <div class="hidden lg:flex lg:col-span-4 items-start justify-start relative">
                 {% if settings.sld_project.SiteSettings.logo %}
                     <img src="{{ settings.sld_project.SiteSettings.logo.file.url }}" 
-                         alt="{{ settings.sld_project.SiteSettings.studio_name }}" 
-                         class="w-96 h-auto -mt-[80px] ml-[10px] lg:scale-[1.15] xl:scale-[1.26] origin-top-right opacity-[0.12]"
-                         width="384"
-                         height="384"
-                         loading="eager"
-                         fetchpriority="high">
-                {% else %}
-                    <img src="{% static 'images/StudioLegale.svg' %}" 
-                         alt="{{ settings.sld_project.SiteSettings.studio_name }}" 
+                         alt="" 
                          class="w-96 h-auto -mt-[80px] ml-[10px] lg:scale-[1.15] xl:scale-[1.26] origin-top-right opacity-[0.12]"
                          width="384"
                          height="384"
@@ -51,7 +43,7 @@
         
         <!-- Info avvocato - sotto la linea -->
         <div class="flex justify-end text-sm text-brand-black uppercase tracking-widest mt-4 lg:max-w-md lg:ml-auto">
-            <span>{{ settings.sld_project.SiteSettings.lawyer_name }} • {{ settings.sld_project.SiteSettings.city }}</span>
+            <span>{{ settings.sld_project.SiteSettings.lawyer_name }}{% if settings.sld_project.SiteSettings.lawyer_name and settings.sld_project.SiteSettings.city %} • {% endif %}{{ settings.sld_project.SiteSettings.city }}</span>
         </div>
     </div>
 </section>
@@ -110,11 +102,11 @@
                 </h2>
             </div>
             <div class="flex flex-col justify-center">
-                <div class="text-brand-gray leading-relaxed space-y-4">
+                <div class="rich-text text-brand-gray leading-relaxed space-y-4">
                     {% if page.about_text %}
                         {{ page.about_text|richtext }}
                     {% else %}
-                    <p>L'attività professionale dell'Avv. Mario Rossi si svolge dinanzi ai Tribunali della Corte d'Appello.</p>
+                    <p>L'attività professionale dello Studio si svolge dinanzi ai Tribunali della Corte d'Appello.</p>
                     <p>Lo Studio Legale si caratterizza per una struttura organizzativa idonea ad assicurare una consulenza ed un'assistenza, giudiziale e stragiudiziale, nei settori giuridici di rilievo.</p>
                     <p>La filosofia professionale si basa su una mediazione preventiva nella risoluzione delle controversie, ed un ricorso alle  autorità giudiziarie competenti nei soli casi in cui ciò si renda assolutamente necessario per la miglior tutela degli interessi della parte assistita.</p>
                     {% endif %}
@@ -127,14 +119,14 @@
 <!-- CTA Section -->
 <section class="py-24 bg-brand-dark">
     <div class="max-w-7xl mx-auto px-6 text-center">
-        <h2 class="text-5xl md:text-7xl font-bold tracking-tighter text-white mb-8">
-            {{ page.cta_title|default:"TI ASCOLTIAMO" }}<span class="text-brand-accent">,</span>
+        <h2 class="text-[min(3rem,13vw)] leading-none md:text-7xl font-bold tracking-tighter text-brand-white mb-8">
+            {{ page.cta_title|default:"TI ASCOLTIAMO" }}<span class="text-brand-accent-on-dark">,</span>
         </h2>
-        <p class="text-brand-gray text-xl max-w-2xl mx-auto mb-12">
+        <p class="text-brand-gray-on-dark text-xl max-w-2xl mx-auto mb-12">
             {{ page.cta_text|default:"Prenota una consulenza per discutere del tuo caso." }}
         </p>
         <a href="{{ page.cta_button_url|default:'/prenota/' }}" 
-           class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-white hover:text-brand-black transition-colors">
+           class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-white hover:text-brand-black transition-colors">
             {{ page.cta_button_text|default:"Prenota appuntamento" }}
             <i data-lucide="arrow-right" class="inline ml-2 w-4 h-4"></i>
         </a>

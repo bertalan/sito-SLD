@@ -2,8 +2,11 @@
 Configurazione Pytest per test E2E con Playwright.
 Test accessibilità, cookie banner e interazioni su multiple viewport.
 """
+import os
+
 import pytest
 from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page
+from playwright.sync_api import Error as PlaywrightError
 
 # Viewport standard per test responsive
 VIEWPORTS = {
@@ -15,15 +18,19 @@ VIEWPORTS = {
     "desktop_large": {"width": 1920, "height": 1080},      # Full HD
 }
 
-# URL base del sito (locale o Docker)
-BASE_URL = "http://localhost:8000"
+# URL base del sito: locale, Docker o STAGE (BASE_URL=http://localhost:8010)
+BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000")
 
 
 @pytest.fixture(scope="session")
 def browser():
     """Browser condiviso per tutta la sessione di test."""
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        try:
+            browser = p.chromium.launch(headless=True)
+        except PlaywrightError:
+            # Manca il Chromium di Playwright: va bene il Chrome di sistema
+            browser = p.chromium.launch(headless=True, channel="chrome")
         yield browser
         browser.close()
 

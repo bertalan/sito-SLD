@@ -7,6 +7,7 @@ from wagtail.fields import RichTextField
 from wagtail.admin.panels import FieldPanel, InlinePanel, MultiFieldPanel
 from wagtail.contrib.forms.models import AbstractEmailForm, AbstractFormField
 from wagtail.snippets.models import register_snippet
+from sld_project.private_files import PrivateFileField
 from sld_project.validators import validate_document_file
 
 
@@ -51,6 +52,7 @@ class DomiciliazioniPage(AbstractEmailForm):
         from .views import process_domiciliazione_form
         from sld_project.ratelimit import RATE_LIMITS
         
+        problem = None
         if request.method == 'POST':
             # Rate limiting per protezione spam (5 richieste/minuto per IP)
             if is_ratelimited(
@@ -68,7 +70,7 @@ class DomiciliazioniPage(AbstractEmailForm):
                     content_type='text/html'
                 )
             
-            submission = process_domiciliazione_form(request, self)
+            submission, problem = process_domiciliazione_form(request, self)
             if submission:
                 # Mostra pagina di ringraziamento
                 return render(request, 'domiciliazioni/domiciliazioni_landing.html', {
@@ -78,10 +80,12 @@ class DomiciliazioniPage(AbstractEmailForm):
                     'tipo_udienza_choices': get_tipo_udienza_choices(),
                 })
         
-        # GET: mostra il form
+        # GET, oppure richiesta non registrata: mostra il form
         return render(request, 'domiciliazioni/domiciliazioni_page.html', {
             'page': self,
             'self': self,
+            'problem': problem,
+            'office_without_hearing': OFFICE_WITHOUT_HEARING,
             'tribunale_choices': get_tribunale_choices(),
             'tipo_udienza_choices': get_tipo_udienza_choices(),
         })
@@ -109,6 +113,10 @@ TRIBUNALE_CHOICES_DEFAULT = [
     ('tar', 'TAR Lazio'),
     ('unep', 'Ufficio UNEP di Roma'),
 ]
+
+
+# L'unica voce che non riguarda una causa: numero R.G. e data dell'udienza possono mancare
+OFFICE_WITHOUT_HEARING = 'unep'
 
 
 def get_tribunale_choices():
@@ -188,6 +196,8 @@ class DomiciliazioniSubmission(ClusterableModel):
     # Stato
     status = models.CharField("Stato", max_length=20, choices=STATUS_CHOICES, default='pending')
     esito_udienza = models.TextField("Esito udienza", blank=True)
+    studio_notified_at = models.DateTimeField(
+        "Avviso allo studio inviato il", null=True, blank=True, editable=False)
     
     panels = [
         MultiFieldPanel([
@@ -215,6 +225,7 @@ class DomiciliazioniSubmission(ClusterableModel):
         MultiFieldPanel([
             FieldPanel('status'),
             FieldPanel('esito_udienza'),
+            FieldPanel('studio_notified_at', read_only=True),
         ], heading="Stato"),
         InlinePanel('documents', label="📎 Documenti allegati", heading="Documenti allegati"),
     ]
@@ -227,12 +238,19 @@ class DomiciliazioniSubmission(ClusterableModel):
     def __str__(self):
         return f"{self.tribunale} - {self.data_udienza} - {self.numero_rg}"
 
+    # Le scelte stanno in Impostazioni Studio, non nel campo: questi metodi Django non li crea
+    def get_tribunale_display(self):
+        return dict(get_tribunale_choices()).get(self.tribunale, self.tribunale)
+
+    def get_tipo_udienza_display(self):
+        return dict(get_tipo_udienza_choices()).get(self.tipo_udienza, self.tipo_udienza)
+
 
 class DomiciliazioniDocument(models.Model):
     """Documento allegato."""
     
     submission = ParentalKey(DomiciliazioniSubmission, on_delete=models.CASCADE, related_name='documents')
-    file = models.FileField(
+    file = PrivateFileField(
         "Documento", 
         upload_to='domiciliazioni/%Y/%m/',
         validators=[validate_document_file]

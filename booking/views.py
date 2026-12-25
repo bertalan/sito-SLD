@@ -2,22 +2,40 @@ from django.shortcuts import render, redirect
 from django.views import View
 from django.views.generic import TemplateView
 from django.http import JsonResponse
+from django.urls import reverse
+from django.utils.crypto import constant_time_compare
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 import json
 import logging
+import re
 
+from .google_calendar import sync_google_calendar_events
+from .leads import save_as_lead
 from .models import Appointment, AvailabilityRule, BlockedDate, AppointmentAttachment
-from .email_service import send_booking_confirmation
-from .payment_service import payment_service
+from .payment_config import payment_config
+from .payment_service import (
+    PaymentResult, appointment_from_success_token, is_simulated, payment_service, record_payment,
+    record_stripe_session, success_url,
+)
+from sld_project.models import SiteSettings
 from sld_project.validators import validate_attachment_file
 from sld_project.ratelimit import RateLimitMixin, RATE_LIMITS
 
 logger = logging.getLogger(__name__)
+
+# Dati di fatturazione di cui il modello controlla solo la lunghezza: forma e spiegazione per il cliente
+INVOICE_FORMATS = {
+    'invoice_province': (r'[A-Z]{2}', 'Scrivi la sigla di due lettere, ad esempio LE, oppure lascia vuoto.'),
+    'invoice_sdi': (r'[A-Z0-9]{6,7}', 'Servono 7 lettere o numeri (6 per gli enti pubblici), oppure lascia vuoto.'),
+}
 
 
 class BookingView(TemplateView):
@@ -25,17 +43,14 @@ class BookingView(TemplateView):
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['stripe_public_key'] = settings.STRIPE_PUBLIC_KEY
-        context['paypal_client_id'] = settings.PAYPAL_CLIENT_ID
-        
-        # Prezzi e durate dal settings (da .env)
-        context['booking_price_cents'] = settings.BOOKING_PRICE_CENTS
-        context['booking_price'] = f"{settings.BOOKING_PRICE_CENTS / 100:.2f}".replace('.', ',')
+        # Il prezzo da Impostazioni Studio, le durate dal .env
+        price_cents = SiteSettings.get_current().booking_price_cents
+        context['booking_price_cents'] = price_cents
+        context['booking_price'] = f"{price_cents / 100:.2f}".replace('.', ',')
         context['slot_duration'] = settings.BOOKING_SLOT_DURATION
         context['max_slots'] = settings.BOOKING_MAX_SLOTS
         
         # Modalità pagamento per il frontend
-        context['payment_mode'] = settings.PAYMENT_MODE
         context['is_demo_mode'] = payment_service.is_demo
         
         today = date.today()
@@ -87,7 +102,6 @@ def prefetch_calendar(request):
 class CreateCheckoutSession(RateLimitMixin, View):
     """Creates a payment checkout session for booking appointments."""
     MAX_UPLOAD_SIZE = 20 * 1024 * 1024  # 20MB
-    PENDING_TIMEOUT_MINUTES = 30  # Timeout per appuntamenti pending
     rate_limit = RATE_LIMITS['booking']  # Rate limit: 10/minute per IP
     
     def post(self, request):
@@ -100,19 +114,25 @@ class CreateCheckoutSession(RateLimitMixin, View):
                 # Verifica dimensione totale file
                 total_size = sum(f.size for f in files)
                 if total_size > self.MAX_UPLOAD_SIZE:
-                    return JsonResponse({'error': 'La dimensione totale degli allegati supera i 20MB'}, status=400)
+                    return _refused('La dimensione totale degli allegati supera i 20MB', 'attachments')
                 
                 # Valida tipo e contenuto di ogni file
                 for f in files:
                     try:
                         validate_attachment_file(f)
                     except ValidationError as e:
-                        return JsonResponse({'error': f'File "{f.name}": {e.message}'}, status=400)
+                        return _refused(f'File "{f.name}": {e.message}', 'attachments')
             else:
                 data = json.loads(request.body)
                 files = []
             
-            payment_method = data.get('payment_method', 'stripe')
+            payment_method = data.get('payment_method', payment_config.default_method)
+            if not payment_config.any_payment_enabled:
+                payment_method = payment_config.default_method
+            elif payment_method not in payment_config.enabled_methods:
+                return JsonResponse({
+                    'error': 'Il metodo di pagamento scelto non è disponibile. Ricarica la pagina e scegline un altro.'
+                }, status=400)
             consultation_type = data.get('consultation_type', 'in_person')
             slot_count = int(data.get('slot_count', 1))
             
@@ -132,68 +152,68 @@ class CreateCheckoutSession(RateLimitMixin, View):
                 required_slots.append(current_dt.time())
                 current_dt += timedelta(minutes=slot_duration)
             
-            # Pulisci appuntamenti pending scaduti (più vecchi di 30 minuti)
-            from django.utils import timezone
-            cutoff_time = timezone.now() - timedelta(minutes=self.PENDING_TIMEOUT_MINUTES)
-            Appointment.objects.filter(
-                status='pending',
-                created_at__lt=cutoff_time
-            ).delete()
+            # Prima della transazione: può scaricare il calendario da Google
+            sync_google_calendar_events()
             
-            # Verifica che tutti gli slot consecutivi siano disponibili
-            available_slots = Appointment.get_available_slots(target_date)
-            for slot in required_slots:
-                if slot not in available_slots:
-                    return JsonResponse({
-                        'error': f'Lo slot delle {slot.strftime("%H:%M")} non è disponibile. Seleziona un altro orario.'
-                    }, status=400)
-            
-            # Verifica se uno degli slot è già occupato da un appuntamento confermato
-            existing = Appointment.objects.filter(
-                date=target_date,
-                time__in=required_slots,
-                status='confirmed'
-            ).exists()
-            
-            if existing:
-                return JsonResponse({'error': 'Uno o più slot selezionati non sono più disponibili. Seleziona un altro orario.'}, status=400)
-            
-            # Rimuovi eventuali pending per gli stessi slot (stesso utente che riprova)
-            Appointment.objects.filter(
-                date=target_date,
-                time__in=required_slots,
-                status='pending'
-            ).delete()
-            
-            # Crea l'appuntamento in stato pending
-            appointment = Appointment.objects.create(
-                first_name=data['first_name'],
-                last_name=data['last_name'],
-                email=data['email'],
-                phone=data['phone'],
-                notes=data.get('notes', ''),
-                consultation_type=consultation_type,
-                date=target_date,
-                time=target_time,
-                slot_count=slot_count,
-                status='pending',
-                payment_method=payment_method,
-                # Dati fatturazione (opzionali)
-                invoice_name=data.get('invoice_name', '').strip() or None,
-                invoice_address=data.get('invoice_address', '').strip() or None,
-                invoice_zip=data.get('invoice_zip', '').strip() or None,
-                invoice_city=data.get('invoice_city', '').strip() or None,
-                invoice_province=data.get('invoice_province', '').strip().upper() or None,
-                invoice_country=data.get('invoice_country', '').strip() or 'Italia',
-                invoice_vat=data.get('invoice_vat', '').strip().upper() or None,
-                invoice_sdi=data.get('invoice_sdi', '').strip().upper() or None,
-                invoice_pec=data.get('invoice_pec', '').strip().lower() or None,
-            )
+            with transaction.atomic():
+                Appointment.lock_slots(target_date)
+                
+                Appointment.delete_abandoned()
+                
+                # Verifica che tutti gli slot consecutivi siano disponibili
+                available_slots = Appointment.get_available_slots(target_date)
+                for slot in required_slots:
+                    if slot not in available_slots:
+                        return _refused(
+                            f'Lo slot delle {slot.strftime("%H:%M")} non è disponibile. Seleziona un altro orario.', 'time')
+                
+                # Crea l'appuntamento in stato pending
+                appointment = Appointment(
+                    first_name=data['first_name'],
+                    last_name=data['last_name'],
+                    email=data['email'],
+                    phone=data['phone'],
+                    notes=data.get('notes', ''),
+                    consultation_type=consultation_type,
+                    date=target_date,
+                    time=target_time,
+                    slot_count=slot_count,
+                    status='pending',
+                    payment_method=payment_method,
+                    # Dati fatturazione (opzionali)
+                    invoice_name=data.get('invoice_name', '').strip() or None,
+                    invoice_address=data.get('invoice_address', '').strip() or None,
+                    invoice_zip=data.get('invoice_zip', '').strip() or None,
+                    invoice_city=data.get('invoice_city', '').strip() or None,
+                    invoice_province=data.get('invoice_province', '').strip().upper() or None,
+                    invoice_country=data.get('invoice_country', '').strip() or 'Italia',
+                    invoice_vat=data.get('invoice_vat', '').strip().upper() or None,
+                    invoice_sdi=data.get('invoice_sdi', '').strip().upper() or None,
+                    invoice_pec=data.get('invoice_pec', '').strip().lower() or None,
+                )
+                try:
+                    _check_invoice_formats(appointment)
+                    appointment.clean_fields(exclude=['notes'])
+                except ValidationError as e:
+                    return _refused(*_first_error(e))
+                appointment.save()
             
             # Genera il codice videochiamata se necessario (forza save per avere pk)
             if consultation_type == 'video':
                 appointment.save()
             
+        except IntegrityError:
+            # L'admin non passa dalla fila di lock_slots: qui decide il vincolo del database
+            return _refused("L'orario scelto è stato appena occupato. Seleziona un altro orario.", 'time')
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            logger.warning(f"Checkout: dati incompleti o non validi ({type(e).__name__})")
+            return JsonResponse({
+                'error': 'I dati della prenotazione sono incompleti o non validi. Ricarica la pagina e riprova.'
+            }, status=400)
+        except Exception as e:
+            return _not_saved(e)
+        
+        try:
             # Salva gli allegati
             for f in files:
                 AppointmentAttachment.objects.create(
@@ -204,74 +224,104 @@ class CreateCheckoutSession(RateLimitMixin, View):
             
             # Usa il servizio di pagamento unificato
             result = payment_service.create_payment(request, appointment, data)
-            
             if result.success:
                 return JsonResponse({'url': result.redirect_url})
-            else:
-                appointment.delete()
-                return JsonResponse({'error': result.error}, status=400)
             
+            # Il pagamento non è partito: la richiesta resta e lo studio ricontatta il cliente
+            save_as_lead(appointment, result.error)
+            return JsonResponse({'url': reverse('booking:request_received')})
         except Exception as e:
-            logger.error(f"CreateCheckoutSession error: {e}")
-            return JsonResponse({'error': str(e)}, status=400)
+            _discard(appointment)
+            return _not_saved(e)
 
 
+def _discard(appointment):
+    """Cancella con i suoi file la prenotazione appena creata, se è ancora in attesa."""
+    with transaction.atomic():
+        for unpaid in Appointment.objects.select_for_update().filter(
+                pk=appointment.pk, status='pending', amount_paid=0):
+            unpaid.delete()
+
+
+def _not_saved(error):
+    # Solo il tipo: il testo di un errore del DB può contenere i dati del cliente
+    logger.error(f"Checkout: richiesta non registrata: {type(error).__name__}")
+    return JsonResponse({
+        'error': 'Non siamo riusciti a registrare la richiesta e non ti è stato addebitato nulla. Riprova tra '
+                 'qualche minuto oppure chiama lo studio: i recapiti sono nella pagina Contatti.'
+    }, status=500)
+
+
+def _check_invoice_formats(appointment):
+    for name, (pattern, message) in INVOICE_FORMATS.items():
+        value = getattr(appointment, name)
+        if value and not re.fullmatch(pattern, value):
+            raise ValidationError({name: message})
+
+
+def _refused(message, field):
+    """La pagina scrive il messaggio accanto al campo che ha questo nome."""
+    return JsonResponse({'error': message, 'field': field}, status=400)
+
+
+def _first_error(error):
+    """Spiegazione e campo del primo errore di validazione."""
+    name, messages = next(iter(error.message_dict.items()))
+    return f'{Appointment._meta.get_field(name).verbose_name}: {messages[0]}', name
+
+
+class RequestReceivedView(TemplateView):
+    """Uguale per tutti: nessun dato della richiesta, né qui né nell'indirizzo."""
+    template_name = 'booking/request_received.html'
+
+
+@method_decorator(never_cache, name='dispatch')
 class BookingSuccessView(TemplateView):
+    """I dati della prenotazione compaiono solo con un token valido (success_url)."""
     template_name = 'booking/success.html'
+    
+    def get(self, request, *args, **kwargs):
+        session_id = request.GET.get('session_id')
+        result = self._confirm_stripe_payment(session_id) if session_id else None
+        if result and result.problem:
+            return _problem_page(request, result)
+        return super().get(request, *args, **kwargs)
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        session_id = self.request.GET.get('session_id')
-        appointment_id = self.request.GET.get('appointment_id')
-        is_demo = self.request.GET.get('demo') == '1'
-        method = self.request.GET.get('method', 'stripe')
-        
         context['is_demo_mode'] = payment_service.is_demo
-        context['payment_mode'] = settings.PAYMENT_MODE
-        
-        # Gestisci pagamento demo
-        if is_demo and session_id:
-            # In demo mode, trova l'appuntamento dal session_id simulato
-            try:
-                appointment = Appointment.objects.filter(
-                    stripe_payment_intent_id=session_id
-                ).first()
-                if appointment and appointment.status != 'confirmed':
-                    appointment.status = 'confirmed'
-                    appointment.amount_paid = appointment.total_price_cents / 100
-                    appointment.save()
-                    send_booking_confirmation(appointment)
-                context['appointment'] = appointment
-            except Exception as e:
-                logger.error(f"Demo success error: {e}")
-        
-        # Gestisci pagamento Stripe reale
-        elif session_id and not is_demo:
-            try:
-                import stripe
-                stripe.api_key = settings.STRIPE_SECRET_KEY
-                session = stripe.checkout.Session.retrieve(session_id)
-                apt_id = session.metadata.get('appointment_id')
-                if apt_id:
-                    appointment = Appointment.objects.get(id=apt_id)
-                    if appointment.status != 'confirmed':
-                        appointment.status = 'confirmed'
-                        appointment.amount_paid = appointment.total_price_cents / 100
-                        appointment.save()
-                        send_booking_confirmation(appointment)
-                    context['appointment'] = appointment
-            except Exception as e:
-                logger.error(f"Stripe success error: {e}")
-        
-        # Gestisci pagamento PayPal (redirect da paypal_execute)
-        elif appointment_id:
-            try:
-                appointment = Appointment.objects.get(id=appointment_id)
-                context['appointment'] = appointment
-            except Appointment.DoesNotExist:
-                pass
-        
+        context['appointment'] = appointment_from_success_token(self.request.GET.get('token'))
         return context
+    
+    def _confirm_stripe_payment(self, session_id):
+        """Conferma la prenotazione solo se per Stripe la sessione è pagata."""
+        try:
+            if payment_service.is_demo:
+                if not is_simulated(session_id):  # un pagamento vero, iniziato prima di passare in demo
+                    return None
+                appointment = Appointment.objects.filter(stripe_payment_intent_id=session_id).first()
+                if appointment is None:
+                    return None
+                return record_payment(
+                    appointment.pk, appointment.total_price, session_id, method='stripe')
+            
+            if not payment_config.stripe_enabled:
+                return None
+            
+            import stripe
+            stripe.api_key = settings.STRIPE_SECRET_KEY
+            return record_stripe_session(stripe.checkout.Session.retrieve(session_id))
+        except Exception as e:
+            logger.error(f"Stripe success error: {type(e).__name__}")
+            return None
+
+
+def _problem_page(request, result):
+    """Pagina per quando non si può dire né "confermato" né "annullato"."""
+    return render(request, 'booking/payment_problem.html', {
+        'problem': result.problem,
+        'appointment_id': result.appointment_id,
+    })
 
 
 class BookingCancelView(TemplateView):
@@ -285,15 +335,23 @@ def stripe_webhook(request):
     Webhook Stripe per conferma pagamento.
     
     SICUREZZA:
+    - Con Stripe spento, o senza un segreto vero, ogni richiesta viene rifiutata
     - La firma viene SEMPRE verificata tramite STRIPE_WEBHOOK_SECRET
     - In demo mode, il webhook è disabilitato (non ci sono pagamenti reali)
     - @csrf_exempt è corretto qui perché Stripe non può inviare token CSRF
     """
+    if not payment_config.stripe_enabled:
+        return JsonResponse({'error': 'Stripe non attivo'}, status=403)
+    
     # In demo mode, non ci sono pagamenti reali, ignora il webhook
     # ma logga comunque per debugging
     if payment_service.is_demo:
         logger.info("Stripe webhook received in demo mode - ignoring")
         return JsonResponse({'status': 'demo_mode_ignored'})
+    
+    if not payment_config.stripe_webhook_secret_is_real:
+        logger.error("Webhook Stripe rifiutato: STRIPE_WEBHOOK_SECRET è vuoto o un segnaposto")
+        return JsonResponse({'error': 'Webhook non configurato'}, status=403)
     
     # VERIFICA FIRMA OBBLIGATORIA per tutti gli altri casi
     result = payment_service.verify_webhook(request, 'stripe')
@@ -304,77 +362,51 @@ def stripe_webhook(request):
     
     event = result.get('event')
     if event and event['type'] == 'checkout.session.completed':
-        session = event['data']['object']
-        appointment_id = session.get('metadata', {}).get('appointment_id')
-        
-        if appointment_id:
-            try:
-                appointment = Appointment.objects.get(id=appointment_id)
-                if appointment.status != 'confirmed':
-                    appointment.status = 'confirmed'
-                    appointment.amount_paid = session.get('amount_total', 0) / 100
-                    appointment.save()
-                    send_booking_confirmation(appointment)
-            except Appointment.DoesNotExist:
-                pass
+        record_stripe_session(event['data']['object'])
     
     return JsonResponse({'status': 'success'})
 
 
-def paypal_execute(request):
-    """Esegue il pagamento PayPal dopo l'approvazione dell'utente."""
-    appointment_id = request.GET.get('appointment_id')
-    is_demo = request.GET.get('demo') == '1'
-    
-    if not appointment_id:
-        return redirect('/prenota/cancel/')
-    
+def _appointment_for_paypal_order(appointment_id, order_id):
+    """La prenotazione, solo se order_id è l'ordine PayPal creato per lei."""
     try:
-        appointment = Appointment.objects.get(id=appointment_id)
-        
-        # In demo mode, conferma direttamente
-        if is_demo or payment_service.is_demo:
-            if appointment.status != 'confirmed':
-                appointment.status = 'confirmed'
-                appointment.amount_paid = appointment.total_price_cents / 100
-                appointment.save()
-                send_booking_confirmation(appointment)
-            return redirect(f'/prenota/success/?appointment_id={appointment_id}&method=paypal&demo=1')
-        
-        # Pagamento reale PayPal
+        appointment = Appointment.objects.get(pk=appointment_id, payment_method='paypal')
+    except (Appointment.DoesNotExist, ValueError):
+        return None
+    if order_id and constant_time_compare(order_id, appointment.paypal_payment_id):
+        return appointment
+    return None
+
+
+@never_cache
+def paypal_execute(request):
+    """
+    Ritorno del cliente da PayPal: incassa l'ordine e conferma la prenotazione.
+    
+    Se l'esito è incerto la pagina resta su questo URL: ricaricarla riprova.
+    """
+    # PayPal rimanda al sito con l'ID dell'ordine nel parametro 'token'
+    appointment = _appointment_for_paypal_order(
+        request.GET.get('appointment_id'), request.GET.get('token'))
+    if appointment is None:
+        result = PaymentResult(success=False, problem='unmatched')
+    else:
         result = payment_service.execute_payment(request, appointment)
-        
-        if result.success:
-            if appointment.status != 'confirmed':
-                send_booking_confirmation(appointment)
-            return redirect(f'/prenota/success/?appointment_id={appointment_id}&method=paypal')
-        else:
-            return redirect('/prenota/cancel/')
     
-    except Exception as e:
-        logger.error(f"PayPal execute error: {e}")
-        return redirect('/prenota/cancel/')
+    if result.success:
+        return redirect(success_url(appointment))
+    if result.problem:
+        return _problem_page(request, result)
+    return redirect('/prenota/cancel/')
 
 
-class PayPalSuccessView(TemplateView):
-    """Pagina di successo per pagamenti PayPal."""
-    template_name = 'booking/success.html'
-    
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        appointment_id = self.request.GET.get('appointment_id')
-        
-        context['is_demo_mode'] = payment_service.is_demo
-        context['payment_mode'] = settings.PAYMENT_MODE
-        
-        if appointment_id:
-            try:
-                appointment = Appointment.objects.get(id=appointment_id)
-                context['appointment'] = appointment
-            except Appointment.DoesNotExist:
-                pass
-        
-        return context
+def _payment_unavailable(request):
+    """Dal link non si può pagare adesso. La prenotazione resta com'è."""
+    return render(request, 'booking/payment_link_error.html', {
+        'title': 'PAGAMENTO NON DISPONIBILE',
+        'error_message': 'In questo momento il pagamento online non è disponibile. Non ti è stato addebitato '
+                         'nulla e la tua prenotazione resta in attesa: telefona o scrivi allo studio.',
+    })
 
 
 class PaymentLinkView(View):
@@ -383,36 +415,48 @@ class PaymentLinkView(View):
     Usata quando lo studio invia il link di pagamento al cliente.
     """
     
+    def _refusal(self, request, appointment, token):
+        """La pagina che spiega perché da questo link non si può pagare, o None."""
+        link = appointment.payment_link_state(token)
+        if link == 'wrong':
+            return render(request, 'booking/payment_link_error.html', status=403)
+        if appointment.status == 'lead':
+            return render(request, 'booking/payment_link_error.html')
+        if not appointment.can_be_paid:
+            return render(request, 'booking/payment_link_error.html', {
+                'error_message': 'Questo appuntamento è già stato pagato o annullato.'
+            })
+        if link == 'expired':
+            return render(request, 'booking/payment_link_error.html', {
+                'title': 'LINK SCADUTO',
+                'error_message': 'Il link di pagamento è scaduto e la prenotazione non è confermata. Telefona o '
+                                 'scrivi allo studio, che può inviartene uno nuovo.',
+            }, status=403)
+        if not payment_config.any_payment_enabled:
+            return _payment_unavailable(request)
+        return None
+    
     def get(self, request, appointment_id):
         """Mostra la pagina di pagamento con i dati dell'appuntamento."""
         from django.shortcuts import get_object_or_404
         
         token = request.GET.get('token')
         appointment = get_object_or_404(Appointment, id=appointment_id)
+        refusal = self._refusal(request, appointment, token)
+        if refusal:
+            return refusal
         
-        # Verifica token
-        if not token or token != appointment.payment_token:
-            return render(request, 'booking/payment_link_error.html', {
-                'error': 'Link di pagamento non valido o scaduto.'
-            }, status=403)
-        
-        # Verifica che sia ancora pending
-        if appointment.status != 'pending':
-            return render(request, 'booking/payment_link_error.html', {
-                'error_message': 'Questo appuntamento è già stato pagato o annullato.'
-            })
-        
-        # Usa il prezzo calcolato dal modello (basato su slot_count e BOOKING_PRICE_CENTS)
-        amount_due = Decimal(appointment.total_price_cents) / 100
+        # Usa il prezzo calcolato dal modello (basato su slot_count e sul prezzo in Impostazioni Studio)
+        amount_due = appointment.total_price
         
         context = {
             'appointment': appointment,
+            'token': token,
             'amount_due': amount_due,
             'amount_due_display': appointment.total_price_display,
-            'payment_method': appointment.payment_method,
-            'stripe_public_key': settings.STRIPE_PUBLIC_KEY,
-            'paypal_client_id': settings.PAYPAL_CLIENT_ID,
-            'payment_mode': settings.PAYMENT_MODE,
+            'payment_method': (
+                appointment.payment_method if appointment.payment_method in payment_config.enabled_methods
+                else payment_config.default_method),
             'is_demo_mode': payment_service.is_demo,
         }
         
@@ -425,22 +469,16 @@ class PaymentLinkView(View):
         
         token = request.POST.get('token') or request.GET.get('token')
         appointment = get_object_or_404(Appointment, id=appointment_id)
-        
-        # Verifica token
-        if not token or token != appointment.payment_token:
-            return render(request, 'booking/payment_link_error.html', {
-                'error': 'Token non valido o scaduto.'
-            }, status=403)
-        
-        if appointment.status != 'pending':
-            return render(request, 'booking/payment_link_error.html', {
-                'error_message': 'Questo appuntamento è già stato pagato o annullato.'
-            })
+        refusal = self._refusal(request, appointment, token)
+        if refusal:
+            return refusal
         
         # Aggiorna metodo di pagamento se cambiato
-        new_method = request.POST.get('payment_method')
-        if new_method in ['stripe', 'paypal']:
-            appointment.payment_method = new_method
+        method = request.POST.get('payment_method') or appointment.payment_method
+        if method not in payment_config.enabled_methods:
+            return _payment_unavailable(request)
+        if method != appointment.payment_method:
+            appointment.payment_method = method
             appointment.save(update_fields=['payment_method'])
         
         # Crea sessione di pagamento
@@ -454,7 +492,7 @@ class PaymentLinkView(View):
         if result.success:
             # Redirect diretto al gateway di pagamento
             return HttpResponseRedirect(result.redirect_url)
-        else:
-            return render(request, 'booking/payment_link_error.html', {
-                'error_message': f'Errore durante la creazione del pagamento: {result.error}'
-            })
+        
+        # Intanto può essere stata pagata da un'altra scheda
+        appointment = get_object_or_404(Appointment, id=appointment_id)
+        return self._refusal(request, appointment, token) or _payment_unavailable(request)

@@ -57,7 +57,7 @@ sudo bash ~/1_install.sh
 ### Prerequisiti
 
 - Ubuntu/Debian con aaPanel (opzionale)
-- Python 3.8+, PostgreSQL, Nginx, Git installati
+- Python 3.11+, PostgreSQL, Nginx, Git installati
 
 ---
 

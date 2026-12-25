@@ -2,6 +2,10 @@
 Test TDD per il sistema articoli.
 Eseguire con: docker compose exec web python manage.py test articles
 """
+import json
+import re
+from datetime import datetime
+
 from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from wagtail.models import Page, Site
@@ -239,31 +243,114 @@ class ArticleSchemaOrgTest(TestCase):
         self.article.category = self.category
         self.article.save()
     
-    def test_article_template_exists(self):
-        """Verifica che il template dell'articolo esista."""
-        import os
-        from django.conf import settings
-        
-        # Il template è in articles/templates/articles/article_page.html
-        template_path = os.path.join(
-            settings.BASE_DIR, 'articles', 'templates', 'articles', 'article_page.html'
-        )
-        self.assertTrue(os.path.exists(template_path))
-    
-    def test_article_template_has_schema_org(self):
-        """Verifica che il template contenga JSON-LD Article."""
-        import os
-        from django.conf import settings
-        
-        template_path = os.path.join(
-            settings.BASE_DIR, 'articles', 'templates', 'articles', 'article_page.html'
-        )
-        with open(template_path, 'r') as f:
-            content = f.read()
-        
-        # JSON-LD compattato senza spazi
-        self.assertIn('"@type":"Article"', content)
-        self.assertIn('application/ld+json', content)
+    def fill_studio(self, **fields):
+        from sld_project.models import SiteSettings
+
+        studio = SiteSettings.for_site(Site.objects.get(is_default_site=True))
+        for name, value in fields.items():
+            setattr(studio, name, value)
+        studio.save()
+
+    def published(self, page, schema_type):
+        """La voce di quel tipo, dal JSON letto come farebbe un motore di ricerca."""
+        content = self.client.get(page.url).content.decode()
+        scripts = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.S)
+        entries = [entry for data in map(json.loads, scripts) for entry in data.get('@graph', [data])]
+        [entry] = [entry for entry in entries if entry['@type'] == schema_type]
+        return entry
+
+    def test_article(self):
+        self.article.title = 'L\'accordo "a saldo" & lo sfratto </script>'
+        self.article.save_revision().publish()
+        self.fill_studio(studio_name="Studio Legale D'Onofrio", lawyer_name="Avv. Anna D'Onofrio")
+
+        article = self.published(self.article, 'Article')
+
+        self.assertEqual(article['headline'], self.article.title)
+        self.assertEqual(article['description'], 'Cosa sapere')
+        self.assertEqual(article['author'], {'@type': 'Person', 'name': "Avv. Anna D'Onofrio"})
+        self.assertEqual(article['publisher'], {'@type': 'Organization', 'name': "Studio Legale D'Onofrio"})
+        self.assertEqual(article['mainEntityOfPage'],
+                         {'@type': 'WebPage', '@id': f'http://testserver{self.article.url}'})
+        self.article.refresh_from_db()
+        self.assertEqual(datetime.fromisoformat(article['datePublished']), self.article.first_published_at)
+        self.assertEqual(datetime.fromisoformat(article['dateModified']), self.article.last_published_at)
+        self.assertNotIn('image', article)
+
+    def test_article_never_published_has_no_dates(self):
+        article = self.published(self.article, 'Article')
+
+        self.assertNotIn('datePublished', article)
+        self.assertNotIn('dateModified', article)
+
+    def test_article_author_is_the_owner_or_the_studio(self):
+        author = self.published(self.article, 'Article')['author']
+        self.assertEqual(author, {'@type': 'Organization', 'name': 'Studio Legale'})
+
+        self.article.owner = get_user_model().objects.create(
+            username='autore', first_name='Sara', last_name="Dell'Orto")
+        self.article.save()
+        author = self.published(self.article, 'Article')['author']
+        self.assertEqual(author, {'@type': 'Person', 'name': "Sara Dell'Orto"})
+
+    def test_article_images(self):
+        from wagtail.images.models import Image
+        from wagtail.images.tests.utils import get_test_image_file
+
+        logo, social, cover = (
+            Image.objects.create(title=name, file=get_test_image_file(f'{name}.png', size=(1200, 630)))
+            for name in ('logo', 'social', 'copertina'))
+        self.fill_studio(logo=logo, default_social_image=social)
+        article = self.published(self.article, 'Article')
+        self.assertRegex(article['image'], r'^http://testserver/media/images/social\S*1200x630\S*$')
+        self.assertEqual(article['publisher']['logo'],
+                         {'@type': 'ImageObject', 'url': f'http://testserver{logo.file.url}'})
+
+        self.article.cover_image = cover
+        self.article.save()
+        self.assertIn('/copertina', self.published(self.article, 'Article')['image'])
+
+    def test_studio_is_described_once(self):
+        """La descrizione dello studio arriva da base.html: published() ne vuole una sola."""
+        from wagtail.images.models import Image
+        from wagtail.images.tests.utils import get_test_image_file
+
+        self.fill_studio(phone='', logo=Image.objects.create(title='logo', file=get_test_image_file()))
+
+        self.assertNotIn('telephone', self.published(self.article, 'LegalService'))
+
+    def test_index(self):
+        self.index_page.title = "Articoli dell'Avvocato"
+        self.index_page.intro = "<p>Guide &amp; novità sull'<b>affitto</b></p>"
+        self.index_page.save()
+        self.fill_studio(studio_name="Studio Legale D'Onofrio", city='Lecce')
+
+        index = self.published(self.index_page, 'CollectionPage')
+
+        self.assertEqual(index['name'], "Articoli dell'Avvocato")
+        self.assertEqual(index['description'], "Guide & novità sull'affitto")
+        self.assertEqual(index['url'], f'http://testserver{self.index_page.url}')
+        self.assertEqual(index['publisher'], {
+            '@type': 'LegalService', 'name': "Studio Legale D'Onofrio",
+            'address': {'@type': 'PostalAddress', 'addressLocality': 'Lecce', 'addressCountry': 'IT'},
+        })
+        self.assertEqual(index['mainEntity'], {
+            '@type': 'ItemList', 'numberOfItems': 1,
+            'itemListElement': [{
+                '@type': 'ListItem', 'position': 1, 'name': 'Guida senza casco',
+                'url': f'http://testserver{self.article.url}',
+            }],
+        })
+
+    def test_index_without_data(self):
+        """Niente indirizzo né elenco vuoto."""
+        self.article.delete()
+
+        index = self.published(self.index_page, 'CollectionPage')
+
+        self.assertEqual(index['description'], 'Articoli e approfondimenti legali a cura dello Studio')
+        self.assertEqual(index['publisher'], {'@type': 'LegalService', 'name': 'Studio Legale'})
+        self.assertNotIn('mainEntity', index)
 
 
 class ServicePageRelatedArticlesTest(TestCase):

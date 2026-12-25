@@ -14,7 +14,10 @@ class HomePage(Page):
     hero_line4 = models.CharField("Riga 4 (magenta)", max_length=100, default="E COMPETENZA")
     hero_txt_studio = models.CharField("Footer: Riga 1 (grigio)", max_length=200, default="STUDIO")
     hero_txt_legale = models.CharField("Footer: Riga 2 (grigio)", max_length=200, default="LEGALE")
-    hero_txt_accent = models.CharField("Footer: Riga 3 (bianco + apostrofo accent)", max_length=100, default="D'ONOFRIO")
+    hero_txt_accent = models.CharField(
+        "Footer: Riga 3 (bianco + apostrofo accent)", max_length=100, blank=True, default="",
+        help_text="Il cognome o il nome dello studio. Se è vuota resta solo STUDIO LEGALE",
+    )
     hero_location = models.CharField("Location", max_length=100, default="• Lecce")
     
     # Servizi

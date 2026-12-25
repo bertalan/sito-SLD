@@ -1,16 +1,17 @@
 """
-Test TDD per l'azione bulk di reinvio email in Wagtail admin.
-
-Questi test verificano che l'azione di reinvio email sia disponibile
-nell'admin Wagtail per gli snippet Appointment e funzioni correttamente.
+"Reinvia email" dalle liste delle prenotazioni, nell'admin Wagtail e in quello Django.
 """
+import smtplib
+from unittest.mock import patch
 
-from unittest.mock import patch, MagicMock
-from django.test import TestCase, RequestFactory, override_settings
-from django.contrib.auth.models import User
-from datetime import date, time
+from django.contrib.auth.models import Permission, User
+from django.core import mail
+from django.core.mail import EmailMessage
+from django.test import TestCase
+from django.urls import reverse
 
-from booking.models import Appointment
+from booking import email_service
+from tests.factories import STUDIO_INBOX, AppointmentFactory, SiteSettingsFactory
 
 
 class TestResendEmailBulkActionRegistration(TestCase):
@@ -44,108 +45,152 @@ class TestResendEmailBulkActionRegistration(TestCase):
         self.assertEqual(ResendEmailBulkAction.action_type, "resend_email")
 
 
-class TestResendEmailBulkActionExecution(TestCase):
-    """Test dell'esecuzione dell'azione bulk."""
-    
+class ResendTestMixin:
+    """
+    Dalla lista delle prenotazioni all'invio vero (posta in memoria): lo studio legge
+    a chi è arrivata ogni email. Uguale nei due admin.
+    """
+
     def setUp(self):
-        """Crea appuntamenti di test."""
-        self.appointment1 = Appointment.objects.create(
-            first_name="Mario",
-            last_name="Rossi",
-            email="mario@example.com",
-            phone="1234567890",
-            date=date(2024, 6, 15),
-            time=time(10, 0),
-            status="confirmed",
-        )
-        self.appointment2 = Appointment.objects.create(
-            first_name="Luigi",
-            last_name="Verdi",
-            email="luigi@example.com",
-            phone="0987654321",
-            date=date(2024, 6, 16),
-            time=time(11, 0),
-            status="confirmed",
-        )
-    
-    @patch('booking.wagtail_bulk_actions.send_booking_confirmation')
-    def test_execute_action_calls_send_email_for_each_appointment(self, mock_send):
-        """execute_action deve chiamare send_booking_confirmation per ogni appuntamento."""
-        mock_send.return_value = {'client_success': True, 'studio_success': True}
-        
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        objects = [self.appointment1, self.appointment2]
-        success_count, error_count = ResendEmailBulkAction.execute_action(objects)
-        
-        self.assertEqual(mock_send.call_count, 2)
-        self.assertEqual(success_count, 2)
-        self.assertEqual(error_count, 0)
-    
-    @patch('booking.wagtail_bulk_actions.send_booking_confirmation')
-    def test_execute_action_handles_partial_success(self, mock_send):
-        """execute_action deve gestire successi parziali."""
-        # Prima chiamata successo, seconda fallimento
-        mock_send.side_effect = [
-            {'client_success': True, 'studio_success': True},
-            {'client_success': False, 'studio_success': False},
-        ]
-        
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        objects = [self.appointment1, self.appointment2]
-        success_count, error_count = ResendEmailBulkAction.execute_action(objects)
-        
-        self.assertEqual(success_count, 1)
-        self.assertEqual(error_count, 1)
-    
-    @patch('booking.wagtail_bulk_actions.send_booking_confirmation')
-    def test_execute_action_handles_exceptions(self, mock_send):
-        """execute_action deve gestire eccezioni senza bloccarsi."""
-        mock_send.side_effect = [
-            {'client_success': True, 'studio_success': True},
-            Exception("Errore SMTP"),
-        ]
-        
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        objects = [self.appointment1, self.appointment2]
-        success_count, error_count = ResendEmailBulkAction.execute_action(objects)
-        
-        self.assertEqual(success_count, 1)
-        self.assertEqual(error_count, 1)
-    
-    @patch('booking.wagtail_bulk_actions.send_booking_confirmation')
-    def test_execute_action_with_empty_list(self, mock_send):
-        """execute_action con lista vuota non deve fare nulla."""
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        success_count, error_count = ResendEmailBulkAction.execute_action([])
-        
-        mock_send.assert_not_called()
-        self.assertEqual(success_count, 0)
-        self.assertEqual(error_count, 0)
+        self.client.force_login(User.objects.create_superuser('admin'))
+        SiteSettingsFactory()
+
+    def resend(self, *appointments):
+        """I messaggi mostrati allo studio, come (tipo, testo)."""
+        response = self.post(appointments)
+        self.assertEqual(response.redirect_chain[-1][1], 302)
+        return [(m.level_tag, str(m)) for m in response.context['messages']]
+
+    def failing_for(self, *addresses):
+        """La posta rifiuta questi destinatari e consegna agli altri."""
+        send = EmailMessage.send
+
+        def refuse(email, *args, **kwargs):
+            if set(email.to) & set(addresses):
+                raise smtplib.SMTPRecipientsRefused({a: (550, b'no') for a in email.to})
+            return send(email, *args, **kwargs)
+
+        return patch('django.core.mail.EmailMessage.send', refuse)
+
+    def test_both_emails_are_sent(self):
+        first, second = AppointmentFactory.create_batch(2, confirmed=True)
+
+        [(level, text)] = self.resend(first, second)
+
+        self.assertEqual(level, 'success')
+        self.assertIn('2 appuntamento/i', text)
+        self.assertCountEqual([email.to for email in mail.outbox], [
+            [first.email], [second.email], [STUDIO_INBOX], [STUDIO_INBOX]])
+
+    def test_only_one_of_the_two_emails(self):
+        sent = AppointmentFactory(confirmed=True)
+        partial = AppointmentFactory(confirmed=True, last_name='Neri')
+        for refused, text in (
+            (partial.email, "il cliente non l'ha ricevuta"),
+            (STUDIO_INBOX, "lo studio non l'ha ricevuta"),
+        ):
+            with self.subTest(refused), self.failing_for(refused):
+                shown = dict(self.resend(partial))
+                self.assertEqual(list(shown), ['warning'])
+                self.assertIn(text, shown['warning'])
+                self.assertIn('Anna Neri', shown['warning'])
+
+        with self.failing_for(partial.email):
+            shown = dict(self.resend(sent, partial))
+        self.assertIn('1 appuntamento/i', shown['success'])
+        self.assertNotIn('Verdi', shown['warning'])
+
+    def test_no_email_is_sent(self):
+        appointment = AppointmentFactory(confirmed=True, last_name='Neri')
+
+        with self.failing_for(appointment.email, STUDIO_INBOX):
+            [(level, text)] = self.resend(appointment)
+
+        self.assertEqual(level, 'error')
+        self.assertIn('Nessuna email inviata', text)
+        self.assertIn('Anna Neri', text)
+        self.assertNotIn('SMTP', text)
+
+    def test_customer_name_is_escaped(self):
+        """Wagtail stampa i messaggi con |safe."""
+        appointment = AppointmentFactory(lead=True, first_name='<script>alert(1)</script>')
+
+        content = self.post([appointment]).content.decode()
+
+        self.assertIn('ancora da ricontattare: &lt;script&gt;alert(1)&lt;/script&gt; Verdi', content)
+
+    def test_unexpected_error_does_not_stop_the_others(self):
+        broken, good = AppointmentFactory(confirmed=True), AppointmentFactory(confirmed=True)
+        generate = email_service.generate_ical
+        with patch.object(email_service, 'generate_ical',
+                          lambda a: 1 / 0 if a.pk == broken.pk else generate(a)):
+            shown = dict(self.resend(broken, good))
+
+        self.assertEqual(sorted(shown), ['error', 'success'])
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_lead_is_not_told_it_is_booked(self):
+        [(level, text)] = self.resend(AppointmentFactory(lead=True))
+
+        self.assertEqual(level, 'error')
+        self.assertIn('ancora da ricontattare', text)
+        self.assertEqual(mail.outbox, [])
 
 
-class TestResendEmailBulkActionSuccessMessage(TestCase):
-    """Test dei messaggi di successo."""
-    
-    def test_success_message_with_all_success(self):
-        """Il messaggio deve indicare quante email sono state inviate."""
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        action = ResendEmailBulkAction.__new__(ResendEmailBulkAction)
-        message = action.get_success_message(3, 0)
-        
-        self.assertIn("3", message)
-        self.assertIn("email", message.lower())
-    
-    def test_success_message_with_errors(self):
-        """Il messaggio deve indicare sia successi che errori."""
-        from booking.wagtail_bulk_actions import ResendEmailBulkAction
-        
-        action = ResendEmailBulkAction.__new__(ResendEmailBulkAction)
-        message = action.get_success_message(2, 1)
-        
-        self.assertIn("2", message)
-        self.assertIn("1", message)
+class WagtailResendTest(ResendTestMixin, TestCase):
+
+    def url(self, appointments):
+        url = reverse('wagtail_bulk_action', args=['booking', 'appointment', 'resend_email'])
+        ids = '&'.join(f'id={a.pk}' for a in appointments)
+        back = reverse('wagtailsnippets_booking_appointment:list')
+        return f'{url}?next={back}&{ids}'
+
+    def post(self, appointments):
+        return self.client.post(self.url(appointments), follow=True)
+
+    def login_with(self, *permissions):
+        """Un utente del pannello che non è amministratore."""
+        user = User.objects.create_user('redattore')
+        user.user_permissions.set(Permission.objects.filter(codename__in=['access_admin', *permissions]))
+        self.client.force_login(user)
+
+    def test_who_can_edit_bookings_can_send(self):
+        self.login_with('change_appointment')
+        appointment = AppointmentFactory(confirmed=True)
+
+        self.assertContains(self.client.get(self.url([appointment])), appointment.email)
+        self.post([appointment])
+
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_others_neither_send_nor_see_the_customers(self):
+        appointment = AppointmentFactory(confirmed=True)
+        for permissions in ((), ('view_appointment',)):
+            with self.subTest(permissions):
+                User.objects.filter(username='redattore').delete()
+                self.login_with(*permissions)
+
+                response = self.client.get(self.url([appointment]))
+                self.assertContains(response, 'Non hai i permessi')
+                self.assertNotContains(response, appointment.email)
+                self.assertNotContains(response, appointment.last_name)
+
+                self.post([appointment])
+                self.assertEqual(mail.outbox, [])
+
+
+class DjangoAdminResendTest(ResendTestMixin, TestCase):
+
+    def post(self, appointments):
+        return self.client.post(reverse('admin:booking_appointment_changelist'), {
+            'action': 'resend_confirmation_email', '_selected_action': [a.pk for a in appointments],
+        }, follow=True)
+
+    def test_who_can_only_look_does_not_send(self):
+        user = User.objects.create_user('redattore', is_staff=True)
+        user.user_permissions.set(Permission.objects.filter(codename='view_appointment'))
+        self.client.force_login(user)
+
+        self.post([AppointmentFactory(confirmed=True)])
+
+        self.assertEqual(mail.outbox, [])

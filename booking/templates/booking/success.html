@@ -19,12 +19,12 @@
         
         <i data-lucide="check-circle" class="w-20 h-20 text-brand-accent mx-auto mb-8"></i>
         <h1 class="text-4xl md:text-6xl font-bold tracking-tighter text-brand-black mb-8">
-            PRENOTAZIONE<br/>CONFERMATA<span class="text-brand-accent">,</span>
+            {% if appointment %}PRENOTAZIONE<br/>CONFERMATA{% else %}GRAZIE{% endif %}<span class="text-brand-accent">,</span>
         </h1>
         
         {% if appointment %}
         <div class="bg-brand-silver p-8 rounded max-w-md mx-auto mb-8 text-left">
-            <h3 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Dettagli appuntamento</h3>
+            <h2 class="font-bold text-brand-black mb-4 uppercase tracking-wider text-sm">Dettagli appuntamento</h2>
             <div class="space-y-2 text-brand-gray">
                 <p><strong>Data:</strong> {{ appointment.date|date:"l d F Y" }}</p>
                 <p><strong>Ora:</strong> {{ appointment.time|time:"H:i" }}</p>
@@ -34,18 +34,18 @@
             
             {% if appointment.jitsi_url %}
             <div class="mt-6 pt-6 border-t border-brand-gray/20">
-                <h4 class="font-bold text-brand-black mb-3 uppercase tracking-wider text-sm flex items-center gap-2">
+                <h3 class="font-bold text-brand-black mb-3 uppercase tracking-wider text-sm flex items-center gap-2">
                     <i data-lucide="video" class="w-4 h-4"></i> Link Videochiamata
-                </h4>
+                </h3>
                 <p class="text-sm text-brand-gray mb-3">
                     Usa questo link il giorno dell'appuntamento:
                 </p>
                 <a href="{{ appointment.jitsi_url }}" target="_blank" rel="noopener noreferrer" 
-                   class="inline-flex items-center gap-2 bg-brand-accent text-white font-bold text-sm uppercase tracking-widest px-6 py-3 hover:bg-brand-black transition-colors">
+                   class="inline-flex items-center gap-2 bg-brand-accent text-brand-white font-bold text-sm uppercase tracking-widest px-6 py-3 hover:bg-brand-black transition-colors">
                     <i data-lucide="external-link" class="w-4 h-4"></i>
                     Apri Jitsi Meet
                 </a>
-                <p class="text-xs text-brand-gray/70 mt-3 break-all">
+                <p class="text-xs text-brand-gray-muted mt-3 break-all">
                     {{ appointment.jitsi_url }}
                 </p>
             </div>
@@ -54,9 +54,13 @@
         {% endif %}
         
         <p class="text-brand-gray text-lg max-w-2xl mx-auto mb-12">
+            {% if appointment %}
             Riceverai una email di conferma con tutti i dettagli{% if appointment.jitsi_url %}, incluso il link per la videochiamata{% endif %}. Ti aspettiamo!
+            {% else %}
+            Se hai completato una prenotazione, trovi tutti i dettagli nell'email di conferma.
+            {% endif %}
         </p>
-        <a href="/" class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+        <a href="/" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
             Torna alla home
         </a>
     </div>

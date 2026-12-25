@@ -1,27 +1,33 @@
 {# Cookie Banner GDPR #}
-<div id="cookie-banner" class="fixed bottom-0 left-0 right-0 bg-brand-black text-white z-[9999] transform translate-y-full transition-transform duration-300" style="isolation: isolate; filter: none !important;">
+<style>
+    /* Col testo ingrandito scorre al suo interno, invece di coprire tutto lo schermo */
+    #cookie-banner { max-height: 70vh; overflow-y: auto; }
+    /* Chiuso: fuori anche dal tasto Tab e dai lettori di schermo */
+    #cookie-banner.translate-y-full { visibility: hidden; transition: transform .3s, visibility 0s .3s; }
+</style>
+<div id="cookie-banner" class="fixed bottom-0 left-0 right-0 bg-brand-black text-brand-white z-[9999] transform translate-y-full transition-transform duration-300">
     <div class="max-w-7xl mx-auto px-4 py-6">
         <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div class="flex-1">
                 <h3 class="font-semibold text-lg mb-2">🍪 Utilizziamo i cookie</h3>
-                <p class="text-brand-gray text-sm">
+                <p class="text-brand-gray-on-dark text-sm">
                     Utilizziamo cookie tecnici necessari per il funzionamento del sito e cookie analitici 
                     per migliorare la tua esperienza. Puoi accettare tutti i cookie, rifiutarli o 
                     personalizzare le tue preferenze.
-                    <a href="/privacy/" class="text-brand-accent hover:underline ml-1">Privacy Policy</a>
+                    <a href="/privacy/" class="text-brand-accent-on-dark underline ml-1">Privacy Policy</a>
                 </p>
             </div>
-            <div class="flex flex-wrap gap-3">
+            <div class="flex flex-wrap gap-3 w-full lg:w-auto sticky bottom-0 bg-brand-black py-2">
                 <button id="cookie-reject-btn" 
-                        class="px-4 py-2 text-sm border border-brand-gray text-brand-gray hover:bg-brand-gray hover:text-white transition-colors rounded">
+                        class="px-4 py-2 text-sm border border-brand-gray-on-dark text-brand-gray-on-dark hover:bg-brand-gray hover:text-brand-white transition-colors rounded">
                     Rifiuta
                 </button>
                 <button id="cookie-settings-btn" 
-                        class="px-4 py-2 text-sm border border-white text-white hover:bg-white hover:text-brand-black transition-colors rounded">
+                        class="px-4 py-2 text-sm border border-brand-white text-brand-white hover:bg-brand-white hover:text-brand-black transition-colors rounded">
                     Personalizza
                 </button>
                 <button id="cookie-accept-btn" 
-                        class="px-4 py-2 text-sm bg-brand-accent text-white hover:bg-pink-600 transition-colors rounded font-medium">
+                        class="px-4 py-2 text-sm bg-brand-accent text-brand-white hover:bg-brand-accent-hover transition-colors rounded font-medium">
                     Accetta tutti
                 </button>
             </div>
@@ -36,7 +42,7 @@
                            class="mt-1 w-4 h-4 accent-brand-accent">
                     <div>
                         <label for="cookie-necessary" class="font-medium">Cookie tecnici</label>
-                        <p class="text-xs text-brand-gray">Necessari per il funzionamento del sito. Non possono essere disattivati.</p>
+                        <p class="text-xs text-brand-gray-on-dark">Necessari per il funzionamento del sito. Non possono essere disattivati.</p>
                     </div>
                 </div>
                 <div class="flex items-start gap-3">
@@ -44,13 +50,13 @@
                            class="mt-1 w-4 h-4 accent-brand-accent">
                     <div>
                         <label for="cookie-analytics" class="font-medium">Cookie analitici</label>
-                        <p class="text-xs text-brand-gray">Ci aiutano a capire come viene utilizzato il sito per migliorarlo.</p>
+                        <p class="text-xs text-brand-gray-on-dark">Ci aiutano a capire come viene utilizzato il sito per migliorarlo.</p>
                     </div>
                 </div>
             </div>
             <div class="mt-4 flex justify-end">
                 <button id="cookie-save-btn" 
-                        class="px-6 py-2 bg-brand-accent text-white hover:bg-pink-600 transition-colors rounded font-medium">
+                        class="px-6 py-2 bg-brand-accent text-brand-white hover:bg-brand-accent-hover transition-colors rounded font-medium">
                     Salva preferenze
                 </button>
             </div>
@@ -117,6 +123,7 @@
         const settings = document.getElementById('cookie-settings');
         if (settings) {
             settings.classList.toggle('hidden');
+            document.getElementById('cookie-save-btn').scrollIntoView({ block: 'nearest' });
         }
     }
     

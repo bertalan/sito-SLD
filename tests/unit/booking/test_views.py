@@ -7,6 +7,8 @@ from unittest.mock import patch, MagicMock
 import json
 
 from booking.models import AvailabilityRule, Appointment
+from tests.factories import SiteSettingsFactory
+from tests.stripe import active_stripe
 
 
 class BookingViewTest(TestCase):
@@ -32,8 +34,6 @@ class BookingViewTest(TestCase):
         response.request = request
         context = response.get_context_data()
         
-        self.assertIn('stripe_public_key', context)
-        self.assertIn('paypal_client_id', context)
         self.assertIn('booking_price', context)
         self.assertIn('available_dates', context)
     
@@ -56,6 +56,12 @@ class BookingViewTest(TestCase):
 
 class BookingViewContextTest(TestCase):
     """Test per il context della BookingView con le nuove variabili."""
+
+    def test_the_city_comes_from_the_studio_settings(self):
+        for city, shown in (('Bari', 'Presso lo studio a Bari</span>'), ('', 'Presso lo studio</span>')):
+            with self.subTest(city):
+                SiteSettingsFactory(city=city)
+                self.assertContains(self.client.get('/prenota/'), shown)
     
     def test_booking_view_has_slot_config(self):
         """Verifica che la BookingView passi le configurazioni slot."""
@@ -89,6 +95,7 @@ class DuplicateSlotTest(TestCase):
             weekday=0, start_time=time(9, 0), end_time=time(18, 0), is_active=True
         )
     
+    @active_stripe
     @patch('stripe.checkout.Session.create')
     def test_pending_slot_replaced(self, mock_stripe):
         """Test che slot pending viene sostituito."""

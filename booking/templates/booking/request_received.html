@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Richiesta ricevuta{% endblock %}
+
+{% block content %}
+<section class="pt-32 pb-24 min-h-screen flex items-center bg-brand-white">
+    <div class="max-w-4xl mx-auto px-6 text-center">
+        <i data-lucide="mail-check" class="w-20 h-20 text-brand-accent mx-auto mb-8"></i>
+        <h1 class="text-4xl md:text-6xl font-bold tracking-tighter text-brand-black mb-8">
+            RICHIESTA<br/>RICEVUTA<span class="text-brand-accent">,</span>
+        </h1>
+        <p class="text-brand-gray text-lg max-w-2xl mx-auto mb-6">
+            Abbiamo ricevuto la tua richiesta, ma in questo momento il pagamento online non è disponibile:
+            <strong>non ti è stato addebitato nulla</strong>.
+        </p>
+        <p class="text-brand-gray text-lg max-w-2xl mx-auto mb-12">
+            <strong>L'appuntamento non è ancora confermato</strong>: lo studio ti ricontatterà per fissarlo.
+            Se è urgente, telefona o scrivi allo studio.
+        </p>
+        {% include "booking/includes/studio_contacts.html" %}
+        <a href="/" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+            Torna alla home
+        </a>
+    </div>
+</section>
+{% endblock %}

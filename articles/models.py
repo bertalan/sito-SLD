@@ -13,7 +13,7 @@ from wagtail.contrib.routable_page.models import RoutablePageMixin, route
 from wagtail.snippets.models import register_snippet
 from wagtail.search import index
 from modelcluster.fields import ParentalManyToManyField
-from services.models import ServiceArea
+from services.models import WRITING_ADVICE, ServiceArea
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -221,8 +221,10 @@ class ArticlePage(Page):
             FieldPanel('service_areas'),
         ], heading="Classificazione"),
         FieldPanel('subtitle'),
-        FieldPanel('cover_image'),
-        FieldPanel('body'),
+        FieldPanel('cover_image', help_text=(
+            "Il testo alternativo è la descrizione dell'immagine (menu Immagini). "
+            "Se manca, nell'articolo si legge il titolo della pagina.")),
+        FieldPanel('body', help_text=WRITING_ADVICE),
     ]
     
     promote_panels = Page.promote_panels + [

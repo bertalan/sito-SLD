@@ -1,27 +1,44 @@
+import logging
+
 from django.contrib import admin
 from django.contrib import messages
+from django.utils.html import format_html
 from .models import DomiciliazioniSubmission, DomiciliazioniDocument
 from .views import send_domiciliazione_notification
 
 
+logger = logging.getLogger(__name__)
+
+
+# Per ogni esito, (email al collega, email allo studio), come dirlo allo studio
+RESEND_MESSAGES = {
+    (True, True): (messages.SUCCESS, "✓ Email inviate a collega e studio per {count} domiciliazione/i."),
+    (False, True): (messages.WARNING, "Email inviata solo allo studio, il collega non l'ha ricevuta: {names}."),
+    (True, False): (messages.WARNING, "Email inviata solo al collega, lo studio non l'ha ricevuta: {names}."),
+    (False, False): (messages.ERROR, "✗ Nessuna email inviata, riprova più tardi: {names}."),
+}
+
+
 def resend_domiciliazione_email(modeladmin, request, queryset):
     """Azione admin per re-inviare le email di conferma domiciliazione."""
-    success_count = 0
-    error_count = 0
-    
+    outcomes = {}
     for submission in queryset:
         try:
-            send_domiciliazione_notification(submission)
-            success_count += 1
+            result = send_domiciliazione_notification(submission)
+            outcome = (result['client'], result['studio'])
         except Exception as e:
-            error_count += 1
-    
-    if success_count:
-        messages.success(request, f"✓ Email inviate con successo per {success_count} domiciliazione/i.")
-    if error_count:
-        messages.error(request, f"✗ Errore invio email per {error_count} domiciliazione/i.")
+            logger.error(f"Email non reinviate per la domiciliazione n. {submission.pk}: {type(e).__name__}")
+            outcome = (False, False)
+        outcomes.setdefault(outcome, []).append(
+            f"{submission.nome_avvocato}, R.G. {submission.numero_rg or 'non indicato'}")
+
+    for outcome, names in outcomes.items():
+        level, text = RESEND_MESSAGES[outcome]
+        # format_html come per le prenotazioni: i nomi li scrive il collega
+        messages.add_message(request, level, format_html(text, count=len(names), names='; '.join(names)))
 
 resend_domiciliazione_email.short_description = "📧 Reinvia email di conferma"
+resend_domiciliazione_email.allowed_permissions = ('change',)
 
 
 class DomiciliazioniDocumentInline(admin.TabularInline):

@@ -1,0 +1,14 @@
+{# Recapiti da Impostazioni Studio: se uno manca si rimanda alla pagina contatti, mai ai segnaposto di settings #}
+{% with phone=settings.sld_project.SiteSettings.phone|default:settings.sld_project.SiteSettings.mobile_phone email=settings.sld_project.SiteSettings.email %}
+<div id="recapiti-studio" class="bg-brand-silver p-6 rounded max-w-md mx-auto mb-12 text-brand-gray">
+    {% if phone %}
+    <p><strong>Telefono:</strong> <a href="tel:{{ phone|cut:' ' }}" class="text-brand-accent underline hover:text-brand-black">{{ phone }}</a></p>
+    {% endif %}
+    {% if email %}
+    <p><strong>Email:</strong> <a href="mailto:{{ email }}" class="text-brand-accent underline hover:text-brand-black">{{ email }}</a></p>
+    {% endif %}
+    {% if not phone or not email %}
+    <p>Trovi tutti i recapiti nella pagina <a href="/contatti/" class="text-brand-accent underline hover:text-brand-black">Contatti</a>.</p>
+    {% endif %}
+</div>
+{% endwith %}

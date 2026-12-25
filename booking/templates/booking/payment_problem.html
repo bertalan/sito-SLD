@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load seo_tags %}
+
+{% block content %}
+<section class="pt-32 pb-24 min-h-screen flex items-center bg-brand-white">
+    <div class="max-w-4xl mx-auto px-6 text-center">
+        <i data-lucide="alert-circle" class="w-20 h-20 text-brand-accent mx-auto mb-8"></i>
+        <h1 class="text-4xl md:text-6xl font-bold tracking-tighter text-brand-black mb-8">
+            {% if problem == 'review' %}PAGAMENTO<br/>RICEVUTO{% elif problem == 'uncertain' %}PAGAMENTO<br/>IN VERIFICA{% else %}PRENOTAZIONE<br/>NON TROVATA{% endif %}<span class="text-brand-accent">,</span>
+        </h1>
+        <p class="text-brand-gray text-lg max-w-2xl mx-auto mb-12">
+            {% if problem == 'review' %}
+            Abbiamo ricevuto il tuo pagamento, ma la prenotazione deve essere verificata a mano.
+            Non ripetere il pagamento: contatta lo studio{% if appointment_id %} indicando la prenotazione n. {{ appointment_id }}{% endif %}.
+            {% elif problem == 'uncertain' %}
+            PayPal non ci ha ancora confermato l'esito. Non ripetere il pagamento: attendi qualche istante e verifica di nuovo.
+            Se il problema continua, contatta lo studio{% if appointment_id %} indicando la prenotazione n. {{ appointment_id }}{% endif %}.
+            {% else %}
+            Non troviamo una prenotazione collegata a questo pagamento.
+            Se PayPal ti ha addebitato l'importo, contatta lo studio; altrimenti puoi prenotare di nuovo.
+            {% endif %}
+        </p>
+        {% with studio=settings.sld_project.SiteSettings %}
+        {% if studio.phone or studio.email %}
+        <div id="recapiti-studio" class="bg-brand-silver p-6 rounded max-w-md mx-auto mb-12 text-brand-gray">
+            {% if studio.phone %}
+            <p><strong>Telefono:</strong> <a href="tel:{{ studio.phone|cut:' ' }}" class="underline">{{ studio.phone }}</a></p>
+            {% endif %}
+            {% if studio.email %}
+            <p><strong>Email:</strong> <a href="#" data-email="{{ studio.email|b64encode }}" data-show-email class="underline">Scrivi allo Studio</a></p>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% endwith %}
+        <div class="space-x-4">
+            {% if problem == 'uncertain' %}
+            <a href="{{ request.get_full_path }}" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+                Verifica di nuovo
+            </a>
+            {% endif %}
+            <a href="/" class="inline-block border-2 border-brand-black text-brand-black font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black hover:text-brand-white transition-colors">
+                Torna alla home
+            </a>
+        </div>
+    </div>
+</section>
+{% endblock %}

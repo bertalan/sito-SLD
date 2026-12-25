@@ -35,8 +35,4 @@ def global_settings(request):
         # Analytics - Matomo
         'matomo_url': matomo_url,
         'matomo_site_id': matomo_site_id,
-        # Studio info
-        'studio_name': getattr(settings, 'STUDIO_NAME', ''),
-        'studio_phone': getattr(settings, 'STUDIO_PHONE', ''),
-        'studio_email': getattr(settings, 'STUDIO_EMAIL', ''),
     }

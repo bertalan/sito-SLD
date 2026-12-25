@@ -11,8 +11,15 @@ from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
+# Secondi (collegamento, risposta) mentre qualcuno aspetta la pagina. Se Google non ce la
+# fa si prosegue con gli ultimi eventi scaricati: gli orari già noti restano occupati.
+VISITOR_TIMEOUT = (3, 5)
 
-def fetch_calendar_events():
+# In background e per la verifica chiesta dallo studio: così anche un calendario lento si aggiorna
+BACKGROUND_TIMEOUT = 30
+
+
+def fetch_calendar_events(timeout=VISITOR_TIMEOUT):
     """
     Scarica e parsa il feed iCal del calendario Google.
     Restituisce lista di eventi con prefisso "App " (case insensitive).
@@ -25,7 +32,7 @@ def fetch_calendar_events():
             logger.warning("GOOGLE_CALENDAR_ICAL_URL non configurato")
             return []
         
-        response = requests.get(ical_url, timeout=30)
+        response = requests.get(ical_url, timeout=timeout)
         response.raise_for_status()
         
         cal = Calendar.from_ical(response.content)
@@ -78,17 +85,20 @@ def fetch_calendar_events():
         return events
         
     except Exception as e:
-        logger.error(f"Errore nel fetch del calendario Google: {e}")
+        # Mai il testo: gli errori di requests riportano l'indirizzo iCal, che è segreto
+        status = getattr(getattr(e, 'response', None), 'status_code', '')
+        logger.error(f"Errore nel fetch del calendario Google: {type(e).__name__} {status}")
         return []
 
 
-def sync_google_calendar_events(force=False):
+def sync_google_calendar_events(force=False, timeout=VISITOR_TIMEOUT):
     """
     Sincronizza gli eventi da Google Calendar al database locale.
     Usa cache per evitare chiamate troppo frequenti.
     
     Args:
         force: Se True, ignora la cache e sincronizza comunque
+        timeout: Quanto aspettare Google, in secondi
     """
     from .models import GoogleCalendarEvent
     
@@ -106,7 +116,7 @@ def sync_google_calendar_events(force=False):
     if force:
         logger.info("Sincronizzazione Google Calendar forzata")
     
-    events = fetch_calendar_events()
+    events = fetch_calendar_events(timeout)
     
     if not events:
         # Se non ci sono eventi o errore, non aggiornare

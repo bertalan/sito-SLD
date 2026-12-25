@@ -57,6 +57,9 @@ preload_app = True
 forwarded_allow_ips = "*"
 proxy_allow_ips = "*"
 
+# Da gunicorn 25 si apre da solo un socket di comando: qui si usa systemd
+control_socket_disable = True
+
 # SSL (configure if needed for direct HTTPS, usually handled by Nginx)
 # keyfile = "/path/to/ssl/key.pem"
 # certfile = "/path/to/ssl/cert.pem"

@@ -20,7 +20,7 @@ def get_from_email():
     """Ritorna l'email formattata con nome studio."""
     site = get_site_settings()
     studio_name = site.studio_name or "Studio Legale"
-    email = site.email or "info@example.it"
+    email = site.email or "info@example.com"
     return f"{studio_name} <{email}>"
 
 

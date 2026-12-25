@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% load wagtailcore_tags %}
+{% load wagtailcore_tags seo_tags %}
 
 {% block content %}
 <section class="pt-32 pb-12 bg-brand-white border-b border-brand-gray/20">
     <div class="max-w-6xl mx-auto px-6">
-        <h1 class="text-5xl md:text-6xl font-bold tracking-tighter text-brand-black mb-4">
+        <h1 class="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tighter text-brand-black mb-4">
             {{ page.title }}<span class="text-brand-accent">,</span>
         </h1>
         {% if page.intro %}
-        <div class="text-xl text-brand-gray max-w-2xl mb-8">
+        <div class="rich-text text-xl text-brand-gray max-w-2xl mb-8">
             {{ page.intro|richtext }}
         </div>
         {% endif %}
@@ -18,13 +18,15 @@
             <div class="flex">
                 <div class="flex-1 relative">
                     <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-gray"></i>
-                    <input type="text" 
-                           name="query" 
+                    <label for="search-query" class="sr-only">Cerca negli articoli</label>
+                    <input type="text"
+                           name="query"
+                           id="search-query"
                            placeholder="Cerca negli articoli..."
-                           class="w-full pl-12 pr-4 py-3 border border-brand-gray/30 border-r-0 focus:border-brand-accent focus:outline-none text-brand-black placeholder:text-brand-gray/60 transition-colors">
+                           class="w-full pl-12 pr-4 py-3 border border-brand-gray-muted border-r-0 focus:border-brand-accent focus:outline-none text-brand-black transition-colors">
                 </div>
                 <button type="submit" 
-                        class="px-6 py-3 bg-brand-accent text-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors text-sm">
+                        class="px-6 py-3 bg-brand-accent text-brand-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors text-sm">
                     Cerca
                 </button>
             </div>
@@ -39,12 +41,12 @@
         <div class="flex flex-wrap gap-4 items-center">
             <span class="text-sm uppercase tracking-widest text-brand-gray">Filtra:</span>
             <a href="{{ page.url }}" 
-               class="px-4 py-2 text-sm font-semibold uppercase tracking-wider transition-colors {% if not current_category %}bg-brand-accent text-white{% else %}bg-white text-brand-black hover:bg-brand-accent hover:text-white{% endif %}">
+               class="px-4 py-2 text-sm font-semibold uppercase tracking-wider transition-colors {% if not current_category %}bg-brand-accent text-brand-white{% else %}bg-brand-white text-brand-black hover:bg-brand-accent hover:text-brand-white{% endif %}">
                 Tutti
             </a>
             {% for cat in categories %}
             <a href="?categoria={{ cat.slug }}" 
-               class="px-4 py-2 text-sm font-semibold uppercase tracking-wider transition-colors {% if current_category == cat.slug %}bg-brand-accent text-white{% else %}bg-white text-brand-black hover:bg-brand-accent hover:text-white{% endif %}">
+               class="px-4 py-2 text-sm font-semibold uppercase tracking-wider transition-colors {% if current_category == cat.slug %}bg-brand-accent text-brand-white{% else %}bg-brand-white text-brand-black hover:bg-brand-accent hover:text-brand-white{% endif %}">
                 <i data-lucide="{{ cat.icon }}" class="w-4 h-4 inline mr-1"></i>
                 {{ cat.name }}
             </a>
@@ -60,12 +62,12 @@
         {% if articles %}
         <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
             {% for article in articles %}
-            <article class="group border border-brand-gray/20 bg-white hover:border-brand-accent transition-colors">
+            <article class="group border border-brand-gray/20 bg-brand-white hover:border-brand-accent transition-colors">
                 {% if article.cover_image %}
                 <div class="aspect-video overflow-hidden">
                     {% load wagtailimages_tags %}
                     {% image article.cover_image fill-400x225 as cover %}
-                    <img src="{{ cover.url }}" alt="{{ article.title }}" 
+                    <img src="{{ cover.url }}" alt="{{ article.cover_image.description }}" 
                          class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                 </div>
                 {% endif %}
@@ -116,42 +118,5 @@
     </div>
 </section>
 
-{# Schema.org JSON-LD #}
-{% load wagtailsettings_tags %}
-{% get_settings %}
-<script type="application/ld+json">
-{
-    "@context": "https://schema.org",
-    "@type": "CollectionPage",
-    "name": "{{ page.title }}",
-    "description": "{% if page.intro %}{{ page.intro|striptags|truncatewords:30 }}{% else %}Articoli e approfondimenti legali a cura dello Studio{% endif %}",
-    "url": "{{ request.build_absolute_uri }}",
-    "publisher": {
-        "@type": "LegalService",
-        "name": "{{ settings.sld_project.SiteSettings.studio_name }}",
-        "address": {
-            "@type": "PostalAddress",
-            "streetAddress": "{{ settings.sld_project.SiteSettings.address }}",
-            "addressLocality": "{{ settings.sld_project.SiteSettings.city }}",
-            "addressRegion": "{{ settings.sld_project.SiteSettings.province }}",
-            "postalCode": "{{ settings.sld_project.SiteSettings.cap }}",
-            "addressCountry": "IT"
-        }
-    },
-    "mainEntity": {
-        "@type": "ItemList",
-        "numberOfItems": {{ articles|length }},
-        "itemListElement": [
-            {% for article in articles %}
-            {
-                "@type": "ListItem",
-                "position": {{ forloop.counter }},
-                "url": "{{ request.scheme }}://{{ request.get_host }}{% pageurl article %}",
-                "name": "{{ article.title }}"
-            }{% if not forloop.last %},{% endif %}
-            {% endfor %}
-        ]
-    }
-}
-</script>
+{% article_index_jsonld %}
 {% endblock %}

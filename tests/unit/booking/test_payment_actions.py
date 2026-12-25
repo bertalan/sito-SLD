@@ -7,12 +7,16 @@ import pytest
 from unittest.mock import patch, MagicMock
 from decimal import Decimal
 from datetime import date, time
-from django.test import TestCase, RequestFactory
+from django.test import TestCase, RequestFactory, override_settings
 from django.contrib.auth import get_user_model
 
 from booking.models import Appointment
+from tests.factories import FREE_MONDAY
+
+both_methods = override_settings(PAYMENT_MODE='live', STRIPE_MODE='sandbox', PAYPAL_MODE='sandbox')
 
 
+@both_methods
 class TestRefundPayment(TestCase):
     """Test per la funzionalità di rimborso."""
     
@@ -225,6 +229,7 @@ class TestPaymentActionsAdmin(TestCase):
         self.assertTrue(appointment.can_send_payment_link)
 
 
+@both_methods
 class TestAdminPages(TestCase):
     """Test per le pagine admin di rimborso e invio link."""
     
@@ -232,14 +237,14 @@ class TestAdminPages(TestCase):
         from django.contrib.auth import get_user_model
         User = get_user_model()
         self.user = User.objects.create_superuser(
-            username='admin', password='admin123', email='admin@test.com'
+            username='admin', password='admin123', email='admin@example.com'
         )
         self.client.login(username='admin', password='admin123')
         
         self.cancelled_appointment = Appointment.objects.create(
             first_name="Mario",
             last_name="Rimborso",
-            email="mario@test.com",
+            email="mario@example.com",
             phone="+39123456789",
             notes="Test rimborso",
             date=date(2026, 4, 1),
@@ -253,10 +258,10 @@ class TestAdminPages(TestCase):
         self.pending_appointment = Appointment.objects.create(
             first_name="Luigi",
             last_name="Pending",
-            email="luigi@test.com",
+            email="luigi@example.com",
             phone="+39987654321",
             notes="Test pending",
-            date=date(2026, 4, 2),
+            date=FREE_MONDAY,
             time=time(11, 0),
             status='pending',
             payment_method='paypal',

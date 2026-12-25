@@ -335,11 +335,16 @@ server {
     root APP_DIR_PLACEHOLDER;
     
     location /static/ {
-        alias APP_DIR_PLACEHOLDER/staticfiles/;
+        alias APP_DIR_PLACEHOLDER/static/;
         expires 30d;
         add_header Cache-Control "public, immutable";
     }
     
+    # Allegati dei clienti: si scaricano solo dall'admin
+    location ^~ /media/appointments/ { return 404; }
+    location ^~ /media/domiciliazioni/ { return 404; }
+    location ^~ /private_media/ { return 404; }
+
     location /media/ {
         alias APP_DIR_PLACEHOLDER/media/;
         expires 7d;

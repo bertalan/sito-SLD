@@ -1,5 +1,6 @@
+from http import HTTPMethod
+
 from django.db import models
-from django.http import HttpResponse
 from modelcluster.fields import ParentalKey
 from wagtail.models import Page
 from wagtail.fields import RichTextField
@@ -14,8 +15,12 @@ class ContactFormField(AbstractFormField):
 
 
 class ContactPage(AbstractEmailForm):
-    """Pagina contatti con form integrato."""
-    
+    """Pagina contatti: mostra recapiti e mappa dello studio."""
+
+    # Il template non mostra il form: un POST può essere solo spam. Per
+    # riattivarlo servono il form nel template, il POST qui e un limite di invii.
+    allowed_http_methods = [HTTPMethod.GET, HTTPMethod.HEAD, HTTPMethod.OPTIONS]
+
     intro = RichTextField("Introduzione", blank=True)
     thank_you_text = RichTextField("Testo ringraziamento", blank=True)
     
@@ -35,31 +40,6 @@ class ContactPage(AbstractEmailForm):
     
     class Meta:
         verbose_name = "Pagina Contatti"
-    
-    def serve(self, request, *args, **kwargs):
-        """Override serve to add rate limiting for spam protection."""
-        from django_ratelimit.core import is_ratelimited
-        from sld_project.ratelimit import RATE_LIMITS
-        
-        if request.method == 'POST':
-            # Rate limiting: 5 messaggi/minuto per IP
-            if is_ratelimited(
-                request=request,
-                group='contact',
-                key='ip',
-                rate=RATE_LIMITS['contact'],
-                increment=True
-            ):
-                return HttpResponse(
-                    '<html><body><h1>Troppe richieste</h1>'
-                    '<p>Hai inviato troppi messaggi. Riprova tra qualche minuto.</p>'
-                    '</body></html>',
-                    status=429,
-                    content_type='text/html'
-                )
-        
-        # Delega al metodo serve originale di AbstractEmailForm
-        return super().serve(request, *args, **kwargs)
 
 
 @register_snippet

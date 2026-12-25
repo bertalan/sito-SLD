@@ -10,7 +10,11 @@ Se entrambi sono off, il pagamento avviene in un secondo momento via link email.
 """
 import pytest
 from unittest.mock import patch
+from django.conf import settings
 from django.test import TestCase, override_settings
+
+from booking.payment_config import payment_config
+from booking.payment_service import PaymentService, RealPayPalProvider
 
 
 class TestPaymentConfigStripeMode(TestCase):
@@ -37,14 +41,6 @@ class TestPaymentConfigStripeMode(TestCase):
         config = PaymentConfig()
         self.assertTrue(config.stripe_enabled)
     
-    @override_settings(STRIPE_MODE='sandbox')
-    def test_stripe_mode_default_is_sandbox(self):
-        """Se STRIPE_MODE non è impostato, default a sandbox (abilitato)."""
-        from booking.payment_config import PaymentConfig
-        # Il default in settings è sandbox
-        config = PaymentConfig()
-        self.assertTrue(config.stripe_enabled)
-
 
 class TestPaymentConfigPayPalMode(TestCase):
     """Test PAYPAL_MODE: off, sandbox, live."""
@@ -178,3 +174,46 @@ class TestPaymentConfigContextDict(TestCase):
         self.assertIn('any_payment_enabled', d)
         self.assertIn('payment_deferred', d)
         self.assertIn('is_demo_mode', d)
+
+
+class MissingModeTest(TestCase):
+    """
+    Senza una modalità riconoscibile non si incassa e non si finge di incassare:
+    la richiesta diventa un lead.
+    """
+
+    def assert_nothing_can_be_paid(self):
+        self.assertEqual((payment_config.stripe_mode, payment_config.paypal_mode), ('off', 'off'))
+        self.assertTrue(payment_config.payment_deferred)
+        self.assertFalse(payment_config.is_demo_mode)
+
+    def test_missing(self):
+        with override_settings():
+            del settings.STRIPE_MODE, settings.PAYPAL_MODE, settings.PAYMENT_MODE
+
+            self.assert_nothing_can_be_paid()
+
+    def test_empty_or_unknown(self):
+        for value in ('', '  ', None, 'false', 'produzione', 'live # conto dello studio'):
+            with self.subTest(value), override_settings(
+                    STRIPE_MODE=value, PAYPAL_MODE=value, PAYMENT_MODE=value):
+                self.assert_nothing_can_be_paid()
+
+
+class ModeSpellingTest(TestCase):
+    """Nel .env capitano spazi e maiuscole: contano come il valore scritto bene."""
+
+    @override_settings(STRIPE_MODE=' OFF ', PAYPAL_MODE='Off', PAYMENT_MODE='live')
+    def test_off(self):
+        self.assertTrue(payment_config.payment_deferred)
+
+    @override_settings(STRIPE_MODE='Live\n', PAYPAL_MODE=' LIVE', PAYMENT_MODE='live')
+    def test_live(self):
+        self.assertTrue(payment_config.stripe_is_live)
+        self.assertEqual(payment_config.paypal_api_base, 'https://api-m.paypal.com')
+        self.assertEqual(RealPayPalProvider().base_url, 'https://api-m.paypal.com')
+
+    @override_settings(PAYMENT_MODE=' Demo ')
+    def test_demo(self):
+        self.assertTrue(payment_config.is_demo_mode)
+        self.assertTrue(PaymentService().is_demo)

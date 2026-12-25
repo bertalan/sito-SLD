@@ -13,6 +13,7 @@ ENV/
 local_settings.py
 db.sqlite3
 media/
+private_media/
 brief/
 deploy/
 
@@ -46,3 +47,10 @@ static/
 home/management/commands/import_legacy_articles.py
 logs/*.log
 logs/*.log
+
+# STAGE locale
+stage/.env.stage
+stage/data/
+
+# Appunti e strumenti privati: restano sul computer, mai nel repo pubblico
+/rudo/

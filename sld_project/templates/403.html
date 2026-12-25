@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% load seo_tags %}<!DOCTYPE html>
 <html lang="it" dir="ltr">
     <head>
         <meta charset="utf-8" />
@@ -9,14 +9,7 @@
             tailwind.config = {
                 theme: {
                     extend: {
-                        colors: {
-                            'brand-black': '#0a0a0a',
-                            'brand-dark': '#1a1a1a',
-                            'brand-gray': '#6b7280',
-                            'brand-silver': '#f5f5f5',
-                            'brand-white': '#ffffff',
-                            'brand-accent': '#e91e63',
-                        }
+                        colors: {% tailwind_brand_config %}
                     }
                 }
             }
@@ -25,7 +18,7 @@
     </head>
     <body class="bg-brand-white min-h-screen flex items-center justify-center">
         <div class="max-w-2xl mx-auto px-6 text-center py-20">
-            <span class="text-9xl font-bold text-brand-silver tracking-tighter block mb-4">403</span>
+            <span class="text-9xl font-bold text-brand-silver tracking-tighter block mb-4" aria-hidden="true">403</span>
             <i data-lucide="shield-x" class="w-16 h-16 text-brand-accent mx-auto mb-6"></i>
             <h1 class="text-4xl md:text-5xl font-bold tracking-tighter text-brand-black mb-6">
                 ACCESSO NEGATO<span class="text-brand-accent">,</span>
@@ -38,11 +31,11 @@
                 Torna alla pagina precedente e riprova.
             </p>
             <div class="flex flex-col sm:flex-row gap-4 justify-center mb-8">
-                <a href="javascript:history.back()" class="inline-block bg-brand-accent text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
+                <a href="javascript:history.back()" class="inline-block bg-brand-accent text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-black transition-colors">
                     <i data-lucide="arrow-left" class="inline w-4 h-4 mr-2"></i>
                     Torna indietro
                 </a>
-                <a href="/" class="inline-block bg-brand-black text-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-accent transition-colors">
+                <a href="/" class="inline-block bg-brand-black text-brand-white font-bold uppercase tracking-widest px-8 py-4 hover:bg-brand-accent transition-colors">
                     <i data-lucide="home" class="inline w-4 h-4 mr-2"></i>
                     Vai alla home
                 </a>

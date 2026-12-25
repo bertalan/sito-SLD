@@ -11,7 +11,7 @@
               AREE DI<br/>ATTIVITÀ<span class="text-brand-accent">,</span>
         </h1>
         {% if page.intro %}
-        <div class="text-brand-gray text-lg max-w-6xl">
+        <div class="rich-text text-brand-gray text-lg max-w-6xl">
             {{ page.intro|richtext }}
         </div>
         {% endif %}
@@ -33,9 +33,9 @@
                     {% if service.icon %}
                     <i data-lucide="{{ service.icon }}" class="w-8 h-8 text-brand-accent mb-4"></i>
                     {% endif %}
-                    <h3 class="text-2xl font-bold text-brand-black mb-4 tracking-tight group-hover:text-brand-accent transition-colors">
+                    <h2 class="text-2xl font-bold text-brand-black mb-4 tracking-tight group-hover:text-brand-accent transition-colors">
                         {{ service.name }}
-                    </h3>
+                    </h2>
                 </div>
 
                 <p class="text-brand-gray text-sm leading-relaxed">

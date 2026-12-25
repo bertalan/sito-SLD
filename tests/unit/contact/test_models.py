@@ -79,7 +79,7 @@ class EmailEncodingTest(TestCase):
             'test.user@example.com',
             'test+tag@example.com',
             'test@subdomain.example.com',
-            'avvocato@pec.ordineavvocati.it',
+            'avvocato@pec.ordine.example.com',
         ]
         
         for email in valid_emails:
@@ -112,8 +112,8 @@ class EmailEncodingTest(TestCase):
         
         # Email con dominio IDN (internazionalizzato)
         unicode_emails = [
-            'test@例え.jp',  # Dominio giapponese
-            'utente@città.it',  # Dominio italiano con accento
+            'test@例え.example.com',  # Dominio giapponese
+            'utente@città.example.com',  # Dominio italiano con accento
         ]
         
         # Questi possono essere validi o meno a seconda della configurazione
@@ -131,9 +131,9 @@ class EmailEncodingTest(TestCase):
         from django.core.validators import validate_email
         
         pec_emails = [
-            'avvocato.rossi@pec.ordineavvocati.roma.it',
-            'studio@pec.it',
-            'mario.rossi@legalmail.it',
+            'avvocato.rossi@pec.ordine.roma.example.com',
+            'studio@pec.example.com',
+            'mario.rossi@posta-certificata.example.com',
         ]
         
         for email in pec_emails:

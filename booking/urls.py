@@ -8,6 +8,7 @@ urlpatterns = [
     path('slots/<str:date>/', views.get_available_slots, name='api_slots'),
     path('prefetch/', views.prefetch_calendar, name='prefetch'),
     path('checkout/', views.CreateCheckoutSession.as_view(), name='checkout'),
+    path('richiesta-ricevuta/', views.RequestReceivedView.as_view(), name='request_received'),
     path('success/', views.BookingSuccessView.as_view(), name='success'),
     path('cancel/', views.BookingCancelView.as_view(), name='cancel'),
     path('webhook/', views.stripe_webhook, name='webhook'),

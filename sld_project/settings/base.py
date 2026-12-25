@@ -169,6 +169,9 @@ STATIC_URL = "/static/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 MEDIA_URL = "/media/"
 
+# Allegati dei clienti: mai dentro MEDIA_ROOT né in una cartella servita da nginx
+PRIVATE_MEDIA_ROOT = os.environ.get('PRIVATE_MEDIA_ROOT') or os.path.join(BASE_DIR, "private_media")
+
 # Default storage settings, with the staticfiles storage updated.
 # See https://docs.djangoproject.com/en/5.2/ref/settings/#std-setting-STORAGES
 STORAGES = {
@@ -197,14 +200,14 @@ WAGTAIL_SITE_NAME = "Studio Legale"
 # https://docs.wagtail.org/en/stable/topics/search/backends.html
 WAGTAILSEARCH_BACKENDS = {
     "default": {
-        "BACKEND": "wagtail.search.backends.database",
+        "BACKEND": "search.backend",
         "SEARCH_CONFIG": "italian",  # Abilita stemming italiano (eredità → ered, eredi → ered)
     }
 }
 
 # Base URL to use when referring to full URLs within the Wagtail admin backend -
 # e.g. in notification emails. Don't include '/admin' or a trailing slash
-WAGTAILADMIN_BASE_URL = "http://example.com"
+WAGTAILADMIN_BASE_URL = os.environ.get('WAGTAILADMIN_BASE_URL', 'http://localhost:8000').rstrip('/')
 
 # Allowed file extensions for images
 # SVG aggiunto per supportare loghi e icone vettoriali
@@ -222,44 +225,46 @@ WAGTAILDOCS_EXTENSIONS = ['csv', 'docx', 'key', 'odt', 'pdf', 'pptx', 'rtf', 'tx
 # - 'direct': Bypasses Django, faster but no access control
 WAGTAILDOCS_SERVE_METHOD = 'serve_view'
 
-# Payment Mode: demo | live
+# Payment Mode: demo | live (sandbox equivale a live)
 # - demo: Simula il pagamento (sempre successo, per test senza chiavi API)
 # - live: Usa le API reali (sandbox o produzione in base a STRIPE_MODE/PAYPAL_MODE)
-PAYMENT_MODE = os.environ.get('PAYMENT_MODE', 'demo')
+# In produzione è obbligatoria (vedi production.py)
+PAYMENT_MODE = os.environ.get('PAYMENT_MODE', 'demo').strip().lower()
 
 # Stripe settings
 # STRIPE_MODE: sandbox | live | off
-# - off: nasconde il pulsante Stripe dalla pagina prenotazione
+# - off: nasconde il pulsante Stripe dalla pagina prenotazione (anche se la variabile manca)
 # - sandbox: usa chiavi di test
 # - live: usa chiavi di produzione
-STRIPE_MODE = os.environ.get('STRIPE_MODE', 'sandbox')
+STRIPE_MODE = os.environ.get('STRIPE_MODE') or 'off'
 STRIPE_PUBLIC_KEY = os.environ.get('STRIPE_PUBLIC_KEY', '')
 STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '')
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 
 # PayPal settings
 # PAYPAL_MODE: sandbox | live | off
-# - off: nasconde il pulsante PayPal dalla pagina prenotazione
+# - off: nasconde il pulsante PayPal dalla pagina prenotazione (anche se la variabile manca)
 # - sandbox: usa API sandbox
 # - live: usa API di produzione
-PAYPAL_MODE = os.environ.get('PAYPAL_MODE', 'sandbox')
+PAYPAL_MODE = os.environ.get('PAYPAL_MODE') or 'off'
 PAYPAL_CLIENT_ID = os.environ.get('PAYPAL_CLIENT_ID', '')
 PAYPAL_CLIENT_SECRET = os.environ.get('PAYPAL_CLIENT_SECRET', '')
 
 # Booking settings (from .env)
 BOOKING_SLOT_DURATION = int(os.environ.get('BOOKING_SLOT_DURATION', 30))  # minutes
-BOOKING_PRICE_CENTS = int(os.environ.get('BOOKING_PRICE_CENTS', 6000))  # cents per slot
+# Il prezzo si scrive in Impostazioni Studio
 BOOKING_MAX_SLOTS = int(os.environ.get('BOOKING_MAX_SLOTS', 4))  # max consecutive slots
 
 # Email settings
 EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
-EMAIL_HOST = os.environ.get('EMAIL_HOST', 'localhost')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
 EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587))
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True') == 'True'
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
-DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Studio Legale D\'Onofrio <info@example.it>')
-STUDIO_EMAIL = os.environ.get('STUDIO_EMAIL', 'info@example.it')
+# Le email partono durante la richiesta del cliente: un server bloccato non la deve fermare
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', 10))
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Studio Legale <info@example.it>')
 
 # Studio contact info
 STUDIO_NAME = os.environ.get('STUDIO_NAME', 'Avv. Mario Rossi')
@@ -284,9 +289,7 @@ MATOMO_SITE_ID = os.environ.get('MATOMO_SITE_ID', '')  # es: 1
 # ═══════════════════════════════════════════════════════════════════════════════
 # RATE LIMITING
 # ═══════════════════════════════════════════════════════════════════════════════
-# Quando si usa Unix socket con nginx, REMOTE_ADDR è vuoto.
-# Usiamo X-Forwarded-For passato da nginx.
-RATELIMIT_IP_META_KEY = 'HTTP_X_FORWARDED_FOR'
+RATELIMIT_IP_META_KEY = 'sld_project.ratelimit.get_client_ip'
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # LOGGING

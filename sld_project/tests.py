@@ -271,13 +271,13 @@ class MatomoTest(TestCase):
         """Verifica che lo script Matomo sia presente quando configurato."""
         from django.test import override_settings
         
-        with override_settings(MATOMO_URL='https://matomo.test.com', MATOMO_SITE_ID='5'):
+        with override_settings(MATOMO_URL='https://matomo.example.com', MATOMO_SITE_ID='5'):
             response = self.client.get('/')
             content = response.content.decode('utf-8')
             
             # Lo script Matomo deve essere presente
             self.assertIn('_paq', content)
-            self.assertIn('matomo.test.com', content)
+            self.assertIn('matomo.example.com', content)
             self.assertIn('5', content)
     
     def test_matomo_not_loaded_without_config(self):
@@ -295,7 +295,7 @@ class MatomoTest(TestCase):
         
         with override_settings(
             GA4_MEASUREMENT_ID='G-TEST123',
-            MATOMO_URL='https://matomo.test.com',
+            MATOMO_URL='https://matomo.example.com',
             MATOMO_SITE_ID='5'
         ):
             response = self.client.get('/')
@@ -305,7 +305,7 @@ class MatomoTest(TestCase):
             self.assertIn('gtag', content)
             self.assertIn('G-TEST123', content)
             self.assertIn('_paq', content)
-            self.assertIn('matomo.test.com', content)
+            self.assertIn('matomo.example.com', content)
 
     def test_matomo_tracker_order_correct(self):
         """

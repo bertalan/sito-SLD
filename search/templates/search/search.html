@@ -23,14 +23,16 @@
             <div class="flex gap-4">
                 <div class="flex-1 relative">
                     <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-gray"></i>
-                    <input type="text" 
-                           name="query" 
+                    <label for="search-query" class="sr-only">Cerca nel sito</label>
+                    <input type="text"
+                           name="query"
+                           id="search-query"
                            placeholder="Cerca articoli, servizi, informazioni..."
                            {% if search_query %}value="{{ search_query }}"{% endif %}
-                           class="w-full pl-12 pr-4 py-4 border border-brand-gray/30 focus:border-brand-accent focus:outline-none text-brand-black placeholder:text-brand-gray/60 transition-colors">
+                           class="w-full pl-12 pr-4 py-4 border border-brand-gray-muted focus:border-brand-accent focus:outline-none text-brand-black transition-colors">
                 </div>
                 <button type="submit" 
-                        class="px-8 py-4 bg-brand-accent text-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors">
+                        class="px-8 py-4 bg-brand-accent text-brand-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors">
                     Cerca
                 </button>
             </div>
@@ -61,14 +63,14 @@
         {# Results Grid #}
         <div class="grid gap-6">
             {% for result in search_results %}
-            <article class="group border border-brand-gray/20 bg-white hover:border-brand-accent transition-colors">
+            <article class="group border border-brand-gray/20 bg-brand-white hover:border-brand-accent transition-colors">
                 <a href="{% pageurl result %}" class="block p-6 md:flex md:gap-6">
                     {# Thumbnail se disponibile #}
                     {% if result.specific.cover_image %}
                     <div class="md:w-48 md:flex-shrink-0 mb-4 md:mb-0">
                         <div class="aspect-video md:aspect-square overflow-hidden">
                             {% image result.specific.cover_image fill-200x200 as thumb %}
-                            <img src="{{ thumb.url }}" alt="{{ result.title }}" 
+                            <img src="{{ thumb.url }}" alt="{{ result.specific.cover_image.description }}" 
                                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                         </div>
                     </div>
@@ -146,7 +148,7 @@
             </p>
             <div class="flex flex-wrap justify-center gap-4">
                 <a href="/aree-di-attivita/" 
-                   class="px-6 py-3 bg-brand-accent text-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors">
+                   class="px-6 py-3 bg-brand-accent text-brand-white font-semibold uppercase tracking-wider hover:bg-brand-black transition-colors">
                     Aree di Attività
                 </a>
                 <a href="/articoli-e-approfondimenti/" 

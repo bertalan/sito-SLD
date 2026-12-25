@@ -128,6 +128,19 @@ source venv/bin/activate
 python manage.py migrate
 ```
 
+### Tornare da Wagtail 8.1 a 6.4
+
+Dopo le migrazioni di Wagtail 8.1 il codice vecchio non riesce più a caricare immagini, ad aprire l'admin con un utente nuovo e ad aggiornare la ricerca. Prima di rimetterlo, con il codice **nuovo** ancora installato:
+
+```bash
+python manage.py migrate wagtailusers 0014
+python manage.py migrate wagtailsearch 0008
+python manage.py migrate wagtailcore 0094
+python manage.py migrate wagtailadmin 0005
+```
+
+I contenuti restano: si perdono solo la preferenza sulle scorciatoie da tastiera e i permessi dati ai gruppi sui singoli siti.
+
 ### Se le migrazioni falliscono
 
 1. **Conflitto migrazioni**: il template ha squashato le migrazioni
@@ -154,6 +167,68 @@ docker compose up -d
 pip install -r requirements.txt --upgrade
 ```
 
+Se è cambiata la versione di Wagtail, dopo `migrate` e `collectstatic` ricostruisci gli indici (pochi secondi, il sito resta acceso):
+
+```bash
+python manage.py update_index               # ricerca nel sito
+python manage.py rebuild_references_index   # "usato in" di immagini e documenti
+```
+
+## 💳 Accesso a PayPal
+
+Dopo ogni aggiornamento, e ogni volta che cambi le credenziali, verifica che PayPal accetti il sito:
+
+```bash
+python manage.py test_paypal; echo "codice: $?"
+```
+
+Chiede solo l'accesso, nella modalità scritta in `PAYPAL_MODE`: non crea ordini, non muove denaro e non mostra le credenziali. Il codice è 0 se sono accettate, 1 se sono rifiutate, se PayPal non risponde o se non c'è nulla da verificare (PayPal spento, sito in demo). Finché l'accesso non è accettato i clienti non possono pagare e le loro richieste restano "Da ricontattare".
+
+Se il servizio legge il `.env` con `EnvironmentFile` di systemd, prova con lo stesso ambiente: systemd tiene come parte del valore anche un commento scritto sulla stessa riga, mentre `manage.py` da solo lo toglie e la verifica riuscirebbe lo stesso.
+
+```bash
+sudo systemd-run --wait --pipe -p EnvironmentFile=/percorso/del/progetto/.env -p User=UTENTE \
+  -p WorkingDirectory=/percorso/del/progetto /percorso/del/progetto/venv/bin/python manage.py test_paypal
+```
+
+## 🔒 Nginx: allegati dei clienti
+
+Gli allegati di prenotazioni e domiciliazioni stanno in `private_media/` (o in `PRIVATE_MEDIA_ROOT`, se impostata nel `.env`) e si scaricano solo dall'admin. Quelli caricati in passato restano in `media/`, quindi vanno bloccati anche lì.
+
+Nel blocco `server` del sito aggiungi queste righe, accanto a `location /media/`:
+
+```nginx
+location ^~ /media/appointments/ { return 404; }
+location ^~ /media/domiciliazioni/ { return 404; }
+location ^~ /private_media/ { return 404; }
+```
+
+`^~` serve: senza, una regola con espressione regolare (per esempio `location ~ \.(jpg|png)$`, che alcuni pannelli aggiungono da soli) avrebbe la precedenza e servirebbe comunque i file.
+
+Nello stesso blocco controlla che `location /static/` punti a `static/`: `staticfiles/`, indicata in passato da `1_install.sh`, non esiste.
+
+Porta anche `client_max_body_size` a `25M`: gli allegati possono arrivare a 20 MB, a cui si aggiungono gli altri dati del modulo.
+
+**L'ordine conta.** Se il `root` del vhost è la cartella del progetto, prima delle regole nginx servirebbe anche i file di `private_media/`.
+
+```bash
+# 1. Regole nginx, poi controllo e ricarica
+sudo nginx -t && sudo nginx -s reload
+
+# 2. Dalla cartella del progetto. UTENTE e GRUPPO sono quelli del servizio Gunicorn:
+#    systemctl show -p User -p Group <servizio>
+sudo install -d -o UTENTE -g GRUPPO -m 700 private_media
+
+# 3. Solo se esistono allegati già collegati a prenotazioni o domiciliazioni: vanno
+#    spostati con lo stesso percorso, altrimenti l'admin risponde 404
+#    media/appointments/12/file.pdf -> private_media/appointments/12/file.pdf
+
+# 4. Aggiornamento del codice, migrate, riavvio
+
+# 5. Con il percorso di un file che esiste davvero in media/appointments/: deve rispondere 404
+curl -sI https://tuo-dominio.it/media/appointments/<cartella>/<file> | head -1
+```
+
 ## 🔖 Versioning
 
 Il template segue [Semantic Versioning](https://semver.org/):
@@ -170,8 +245,8 @@ Il template segue [Semantic Versioning](https://semver.org/):
 # Database
 pg_dump -U postgres dbname > backup_$(date +%Y%m%d).sql
 
-# Media
-tar -czvf media_$(date +%Y%m%d).tar.gz media/
+# Media e allegati dei clienti
+sudo tar -czvf media_$(date +%Y%m%d).tar.gz media/ private_media/
 
 # Codice
 git stash  # se hai modifiche non committate

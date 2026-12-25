@@ -7,56 +7,61 @@
                 <h2 class="text-5xl md:text-7xl font-bold tracking-tighter mb-8">
                     {% render_footer_studio_name %}
                 </h2>
-                <a href="#" data-email="{{ settings.sld_project.SiteSettings.email|b64encode }}" data-show-email class="text-xl md:text-2xl text-brand-gray hover:text-brand-accent transition-colors border-b border-brand-gray/30 pb-1">
+                <a href="#" data-email="{{ settings.sld_project.SiteSettings.email|b64encode }}" data-show-email class="text-xl md:text-2xl text-brand-gray-on-dark hover:text-brand-accent-on-dark transition-colors border-b border-brand-gray/30 pb-1">
                     Scrivi allo Studio
                 </a>
-                <div class="mt-8 space-y-2 text-brand-gray">
-                    <p><i data-lucide="phone" class="inline w-4 h-4 mr-2"></i> {{ settings.sld_project.SiteSettings.phone|default:"+39 06 12345678" }}</p>
+                <div class="mt-8 space-y-2 text-brand-gray-on-dark">
+                    {% if settings.sld_project.SiteSettings.phone %}
+                    <p><i data-lucide="phone" class="inline w-4 h-4 mr-2"></i> {{ settings.sld_project.SiteSettings.phone }}</p>
+                    {% endif %}
                     {% if settings.sld_project.SiteSettings.mobile_phone %}
                     <p><i data-lucide="smartphone" class="inline w-4 h-4 mr-2"></i> {{ settings.sld_project.SiteSettings.mobile_phone }}</p>
                     {% endif %}
                 </div>
             </div>
             
+            {% if settings.sld_project.SiteSettings.city or settings.sld_project.SiteSettings.address %}
             <div class="flex flex-col justify-end">
                 <div class="space-y-6 max-w-md ml-auto w-full">
-                    <h3 class="text-white font-bold uppercase tracking-widest text-sm">Sede</h3>
+                    <h3 class="text-brand-white font-bold uppercase tracking-widest text-sm">Sede</h3>
                     <div class="space-y-4">
                         <a target="_blank" href="{{ settings.sld_project.SiteSettings.maps_url }}"
-                           class="block border-l-2 border-brand-accent pl-4 hover:border-white transition-colors group">
-                            <p class="text-white font-medium group-hover:text-brand-accent transition-colors">{{ settings.sld_project.SiteSettings.city|default:"Roma" }}</p>
-                            <p class="text-brand-gray text-sm flex items-center">
+                           class="block border-l-2 border-brand-accent pl-4 hover:border-brand-white transition-colors group">
+                            <p class="text-brand-white font-medium group-hover:text-brand-accent-on-dark transition-colors">{{ settings.sld_project.SiteSettings.city }}</p>
+                            <p class="text-brand-gray-on-dark text-sm flex items-center">
                                 <i data-lucide="map-pin" class="inline w-3 h-3 mr-1"></i>
-                                {{ settings.sld_project.SiteSettings.address|default:"Via Roma, 1" }}
+                                {{ settings.sld_project.SiteSettings.address }}
                             </p>
                         </a>
                     </div>
                 </div>
             </div>
+            {% endif %}
         </div>
 
-        <div class="flex flex-col md:flex-row justify-between items-center text-xs text-brand-gray uppercase tracking-widest pt-12 border-t border-brand-gray/10">
+        <div class="flex flex-col md:flex-row justify-between items-center text-xs text-brand-gray-on-dark uppercase tracking-widest pt-12 border-t border-brand-gray/10">
             <div class="mb-4 md:mb-0 flex flex-col md:flex-row md:items-center md:space-x-6">
-                <span>&copy; {{ "now"|date:"Y" }} {{ settings.sld_project.SiteSettings.studio_name|default:"Studio Legale" }}. Tutti i diritti riservati.</span>
+                <span>&copy; {% now "Y" %} {{ settings.sld_project.SiteSettings.studio_name|default:"Studio Legale" }}. Tutti i diritti riservati.</span>
                 <div class="flex space-x-4 mt-2 md:mt-0">
-                    <a href="/termini/" class="hover:text-brand-accent transition-colors">Condizioni Generali</a>
-                    <a href="/privacy/" class="hover:text-brand-accent transition-colors">Privacy Policy</a>
+                    <a href="/termini/" class="hover:text-brand-accent-on-dark transition-colors">Condizioni Generali</a>
+                    <a href="/privacy/" class="hover:text-brand-accent-on-dark transition-colors">Privacy Policy</a>
                 </div>
             </div>
-            <div class="flex space-x-6">
+            {# md:pr-16: a destra c'è il pulsante fisso dell'accessibilità #}
+            <div class="flex space-x-6 md:pr-16">
                 {% if settings.sld_project.SiteSettings.facebook_url %}
-                <a href="{{ settings.sld_project.SiteSettings.facebook_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su Facebook (si apre in una nuova finestra)">
-                    <i data-lucide="facebook" class="w-4 h-4" aria-hidden="true"></i>
+                <a href="{{ settings.sld_project.SiteSettings.facebook_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent-on-dark transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su Facebook (si apre in una nuova finestra)">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>
                 </a>
                 {% endif %}
                 {% if settings.sld_project.SiteSettings.x_url %}
-                <a href="{{ settings.sld_project.SiteSettings.x_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su X (si apre in una nuova finestra)">
+                <a href="{{ settings.sld_project.SiteSettings.x_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent-on-dark transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su X (si apre in una nuova finestra)">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
                 </a>
                 {% endif %}
                 {% if settings.sld_project.SiteSettings.linkedin_url %}
-                <a href="{{ settings.sld_project.SiteSettings.linkedin_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su LinkedIn (si apre in una nuova finestra)">
-                    <i data-lucide="linkedin" class="w-4 h-4" aria-hidden="true"></i>
+                <a href="{{ settings.sld_project.SiteSettings.linkedin_url }}" target="_blank" rel="noopener noreferrer" class="hover:text-brand-accent-on-dark transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent" aria-label="Seguici su LinkedIn (si apre in una nuova finestra)">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-4 0v7h-4v-7a6 6 0 0 1 6-6z"/><path d="M2 9h4v12H2z"/><circle cx="4" cy="4" r="2"/></svg>
                 </a>
                 {% endif %}
             </div>
