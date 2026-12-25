@@ -3,8 +3,9 @@
 # Script di Installazione Iniziale
 # Studio Legale - Wagtail CMS
 # ===========================================
-# Esegui questo script sul server per il primo setup
-# Prerequisiti: Ubuntu/Debian con aaPanel installato
+# Esegui questo script sul server per il primo setup, da una copia fuori da APP_DIR.
+# Si può rilanciare: riprende da dove si era fermato e aggiorna il codice.
+# Prerequisiti: Ubuntu/Debian, con o senza aaPanel (vedi scripts/README.md)
 # ===========================================
 
 set -e
@@ -16,26 +17,34 @@ set -e
 # Dominio principale (senza www)
 DOMAIN="example.com"
 
-# Directory applicazione dove INSTALLAREsul server
+# Directory dove installare l'applicazione sul server
 APP_DIR="/www/wwwroot/${DOMAIN}"
 
 # Repository Git
 REPO_URL="https://github.com/username/repository.git"
 BRANCH="main"
 
-# Database PostgreSQL
+# Database PostgreSQL. Se la password contiene un apostrofo, scrivila tra virgolette
 DB_NAME="studio_db"
 DB_USER="studio_user"
-DB_PASS="CHANGE_THIS_PASSWORD"
+DB_PASS='CHANGE_THIS_PASSWORD'
 
-# Percorsi configurazione server (aaPanel/BT Panel)
-NGINX_CONF_DIR="/www/server/panel/vhost/nginx"
-GUNICORN_SERVICE="/etc/systemd/system/gunicorn_studio.service"
-GUNICORN_SERVICE_NAME="gunicorn_studio"
+# Python da usare (minimo 3.11.5)
+PYTHON="python3"
+
+# Servizio systemd
+SERVICE_NAME="gunicorn_studio"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # FINE CONFIGURAZIONE - NON MODIFICARE SOTTO QUESTA RIGA
 # ═══════════════════════════════════════════════════════════════════════════
+
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
+SOCKET="/run/${SERVICE_NAME}/sld.sock"
+SETTINGS="sld_project.settings.production"
+
+# Nginx e il sito usano lo stesso utente: www con aaPanel, www-data altrimenti
+if id www >/dev/null 2>&1; then APP_USER="www"; else APP_USER="www-data"; fi
 
 # Colori
 RED='\033[0;31m'
@@ -54,29 +63,38 @@ log_header() {
     echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
 }
 
-log_step() {
-    echo -e "${YELLOW}[$1] $2${NC}"
-}
+log_step() { echo -e "${YELLOW}[$1] $2${NC}"; }
+log_ok() { echo -e "${GREEN}✓ $1${NC}"; }
+log_error() { echo -e "${RED}✗ $1${NC}"; }
+log_info() { echo -e "${BLUE}ℹ $1${NC}"; }
+log_warn() { echo -e "${YELLOW}⚠ $1${NC}"; }
 
-log_ok() {
-    echo -e "${GREEN}✓ $1${NC}"
-}
-
-log_error() {
-    echo -e "${RED}✗ $1${NC}"
-}
-
-log_info() {
-    echo -e "${BLUE}ℹ $1${NC}"
-}
-
-log_warn() {
-    echo -e "${YELLOW}⚠ $1${NC}"
+# manage.py con le impostazioni di produzione e l'utente del servizio
+manage() {
+    (cd "$APP_DIR" && runuser -u "$APP_USER" -- env DJANGO_SETTINGS_MODULE="$SETTINGS" \
+        PYTHONDONTWRITEBYTECODE=1 venv/bin/python manage.py "$@")
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
 # CONTROLLI PRE-INSTALLAZIONE
 # ═══════════════════════════════════════════════════════════════════════════
+
+check_configuration() {
+    local errors=()
+
+    [ "$DOMAIN" != "example.com" ] || errors+=("DOMAIN è ancora quello di esempio")
+    [[ "$DOMAIN" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ && "$DOMAIN" != www.* ]] ||
+        errors+=("DOMAIN va scritto in minuscolo, senza https:// e senza www")
+    [[ "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] || errors+=("APP_DIR non può contenere spazi o caratteri speciali")
+    [[ "$REPO_URL" != *username/repository* ]] || errors+=("REPO_URL è ancora quello di esempio")
+    [ "$DB_PASS" != "CHANGE_THIS_PASSWORD" ] || errors+=("DB_PASS è ancora quella di esempio")
+
+    if [ ${#errors[@]} -ne 0 ]; then
+        log_error "Configurazione da completare, all'inizio di questo script:"
+        printf '  - %s\n' "${errors[@]}"
+        exit 1
+    fi
+}
 
 check_root() {
     if [ "$EUID" -ne 0 ]; then
@@ -86,29 +104,27 @@ check_root() {
     fi
 }
 
-check_aapanel() {
-    if [ ! -d "/www/server/panel" ]; then
-        log_warn "aaPanel non rilevato"
-        echo ""
-        read -p "Continuare comunque? (y/N) " -n 1 -r
-        echo ""
-        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-            exit 1
-        fi
-    fi
-}
-
 check_prerequisites() {
     log_step "PRE" "Verifica prerequisiti..."
-    
+
     local missing=()
-    
-    command -v python3 >/dev/null 2>&1 || missing+=("python3")
-    command -v pip3 >/dev/null 2>&1 || missing+=("python3-pip")
+
+    if ! command -v "$PYTHON" >/dev/null 2>&1; then
+        missing+=("python3" "python3-venv")
+    elif ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11, 5))'; then
+        log_error "Serve Python 3.11.5 o successivo, $PYTHON è $("$PYTHON" -c 'import platform; print(platform.python_version())')"
+        echo "  Installane uno più recente e scrivilo in PYTHON, all'inizio di questo script"
+        exit 1
+    elif ! "$PYTHON" -c 'import ensurepip' 2>/dev/null; then
+        missing+=("python3-venv")
+    fi
     command -v git >/dev/null 2>&1 || missing+=("git")
+    command -v curl >/dev/null 2>&1 || missing+=("curl")
     command -v psql >/dev/null 2>&1 || missing+=("postgresql")
-    command -v nginx >/dev/null 2>&1 || missing+=("nginx")
-    
+    command -v nginx >/dev/null 2>&1 || [ -x /www/server/nginx/sbin/nginx ] || missing+=("nginx")
+    # Riconosce il tipo degli allegati: senza, il sito li rifiuta
+    ldconfig -p | grep -q 'libmagic\.so\.1' || missing+=("libmagic1")
+
     if [ ${#missing[@]} -ne 0 ]; then
         log_error "Pacchetti mancanti: ${missing[*]}"
         echo ""
@@ -116,7 +132,7 @@ check_prerequisites() {
         echo "  apt update && apt install -y ${missing[*]}"
         exit 1
     fi
-    
+
     log_ok "Tutti i prerequisiti presenti"
 }
 
@@ -126,200 +142,231 @@ check_prerequisites() {
 
 install_database() {
     log_step "1/8" "Configurazione PostgreSQL..."
-    
-    # Verifica se database esiste già
-    if sudo -u postgres psql -lqt 2>/dev/null | cut -d \| -f 1 | grep -qw "$DB_NAME"; then
-        log_info "Database '$DB_NAME' già esistente"
-        return 0
-    fi
-    
-    # Crea utente
-    sudo -u postgres psql -c "CREATE USER $DB_USER WITH PASSWORD '$DB_PASS';" 2>/dev/null || log_info "Utente già esistente"
-    
-    # Crea database
-    sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;" 2>/dev/null || log_info "Database già esistente"
-    
-    # Permessi
-    sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;"
-    
-    log_ok "Database '$DB_NAME' configurato"
+
+    # La password passa dall'ambiente: tra gli argomenti la vedrebbe chiunque sia sul server
+    (cd / && DB_PASS="$DB_PASS" runuser -u postgres -- \
+        psql -X -q -v ON_ERROR_STOP=1 -v name="$DB_NAME" -v owner="$DB_USER" << 'SQL'
+\set password `printenv DB_PASS`
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'owner', :'password')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'owner') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I ENCODING ''UTF8'' TEMPLATE template0', :'name', :'owner')
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
+SQL
+    )
+
+    log_ok "Database '$DB_NAME' pronto"
 }
 
 install_app_directory() {
     log_step "2/8" "Creazione directory applicazione..."
-    
-    if [ -d "$APP_DIR" ]; then
-        log_info "Directory '$APP_DIR' già esistente"
-    else
-        mkdir -p "$APP_DIR"
-        log_ok "Directory creata: $APP_DIR"
-    fi
+
+    mkdir -p "$APP_DIR"
+    chown root:root "$APP_DIR"
+    log_ok "Directory pronta: $APP_DIR"
 }
 
-install_git_clone() {
-    log_step "3/8" "Clone repository..."
-    
+install_code() {
+    log_step "3/8" "Download del codice..."
+
     cd "$APP_DIR"
-    
-    if [ -d ".git" ]; then
-        log_info "Repository già clonato, aggiorno..."
-        git fetch origin
-        git reset --hard origin/$BRANCH
-    else
-        log_info "Clonazione da $REPO_URL..."
-        git clone "$REPO_URL" .
-        git checkout $BRANCH
+
+    # Non git clone: aaPanel crea la cartella con dentro alcuni suoi file
+    if [ ! -d ".git" ]; then
+        git init --quiet --initial-branch="$BRANCH"
+        git remote add origin "$REPO_URL"
     fi
-    
-    log_ok "Codice scaricato: $(git rev-parse --short HEAD)"
+    git fetch --quiet origin "$BRANCH"
+    # Solo in avanti: se sul server ci sono modifiche che verrebbero perse, si ferma
+    if ! git merge --quiet --ff-only FETCH_HEAD; then
+        log_error "Codice non aggiornato: in $APP_DIR ci sono modifiche o file che il nuovo codice sovrascriverebbe"
+        echo "  Controlla con: git -C $APP_DIR status"
+        exit 1
+    fi
+
+    log_ok "Codice alla versione $(git rev-parse --short HEAD)"
 }
 
 install_virtualenv() {
-    log_step "4/8" "Creazione virtualenv..."
-    
+    log_step "4/8" "Ambiente Python e dipendenze..."
+
     cd "$APP_DIR"
-    
-    if [ -f "venv/bin/activate" ]; then
-        log_info "Virtualenv già esistente"
-    else
-        python3 -m venv venv
-        log_ok "Virtualenv creato"
-    fi
-    
-    source venv/bin/activate
-    pip install --upgrade pip --quiet
-    pip install -r requirements.txt --quiet
-    log_ok "Dipendenze Python installate"
+    [ -x "venv/bin/pip" ] || "$PYTHON" -m venv venv
+    venv/bin/pip install --quiet --upgrade pip
+    venv/bin/pip install --quiet -r requirements.txt
+
+    # Il codice resta di root: il sito scrive solo in queste cartelle
+    mkdir -p media static logs private_media
+    chown -R "$APP_USER:$APP_USER" media static logs private_media
+    chmod 700 private_media
+    log_ok "Dipendenze installate"
 }
 
 install_env_file() {
     log_step "5/8" "Configurazione file .env..."
-    
+
     cd "$APP_DIR"
-    
-    if [ -f ".env" ]; then
-        log_info "File .env già esistente"
-        return 0
+
+    if [ ! -f ".env" ]; then
+        (umask 077 && DOMAIN="$DOMAIN" DB_NAME="$DB_NAME" DB_USER="$DB_USER" DB_PASS="$DB_PASS" \
+            "$PYTHON" - > .env.nuovo << 'PY'
+import os
+import re
+import secrets
+from urllib.parse import quote
+
+domain, name, user, password = (os.environ[key] for key in ('DOMAIN', 'DB_NAME', 'DB_USER', 'DB_PASS'))
+values = {
+    'SECRET_KEY': secrets.token_urlsafe(50),
+    'ALLOWED_HOSTS': f'{domain},www.{domain}',
+    'WAGTAILADMIN_BASE_URL': f'https://{domain}',
+    'DATABASE_URL': 'postgres://{}:{}@localhost:5432/{}'.format(*(quote(v, safe='') for v in (user, password, name))),
+    # Spenti finché non ci sono le credenziali: intanto le richieste arrivano come "Da ricontattare"
+    'PAYPAL_MODE': 'off',
+    'GOOGLE_CALENDAR_ICAL_URL': '',
+}
+with open('.env.example', encoding='utf-8') as example:
+    text = example.read()
+for key, value in values.items():
+    text, found = re.subn(rf'^{key}=.*$', lambda _: f'{key}={value}', text, flags=re.MULTILINE)
+    if found != 1:
+        raise SystemExit(f'{key} non trovata in .env.example')
+print(text, end='')
+PY
+        )
+        mv .env.nuovo .env
+        log_ok "File .env creato con chiave segreta, dominio e database"
     fi
-    
-    if [ -f "deploy/env.production.example" ]; then
-        cp deploy/env.production.example .env
-        
-        # Sostituisci placeholder
-        sed -i "s/your_db_name/$DB_NAME/g" .env 2>/dev/null || sed -i '' "s/your_db_name/$DB_NAME/g" .env
-        sed -i "s/your_db_user/$DB_USER/g" .env 2>/dev/null || sed -i '' "s/your_db_user/$DB_USER/g" .env
-        sed -i "s/your_db_password/$DB_PASS/g" .env 2>/dev/null || sed -i '' "s/your_db_password/$DB_PASS/g" .env
-        sed -i "s/yourdomain.com/$DOMAIN/g" .env 2>/dev/null || sed -i '' "s/yourdomain.com/$DOMAIN/g" .env
-        
-        # Genera SECRET_KEY casuale
-        SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
-        sed -i "s/your-secret-key-here/$SECRET_KEY/g" .env 2>/dev/null || sed -i '' "s/your-secret-key-here/$SECRET_KEY/g" .env
-        
-        log_ok "File .env creato"
-        log_warn "VERIFICA le impostazioni in: $APP_DIR/.env"
-    else
-        log_error "Template env.production.example non trovato"
+    chown "root:$APP_USER" .env
+    chmod 640 .env
+
+    # Con la posta di esempio migrate si ferma: avvisi e conferme non partirebbero
+    if grep -qE '^(EMAIL_HOST|DEFAULT_FROM_EMAIL)=.*(smtp\.|@)example\.' .env; then
+        log_header "INSTALLAZIONE IN PAUSA"
         echo ""
-        echo "  Crea manualmente il file .env con le variabili necessarie"
-        return 1
+        log_warn "Manca la posta. Completa il file .env:"
+        echo -e "     ${YELLOW}nano $APP_DIR/.env${NC}"
+        echo ""
+        echo "  - EMAIL_HOST, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD, DEFAULT_FROM_EMAIL"
+        echo "  - se le hai già: credenziali PayPal o Stripe, calendario Google"
+        echo ""
+        echo "  Poi rilancia questo script: riprende da qui."
+        echo ""
+        exit 1
     fi
+    log_ok "File .env pronto"
 }
 
 install_django_setup() {
     log_step "6/8" "Setup Django (migrate + collectstatic)..."
-    
-    cd "$APP_DIR"
-    source venv/bin/activate
-    
-    # Migrazioni
-    python manage.py migrate --noinput
+
+    manage migrate --noinput
+    # Il sito nasce come "localhost": sitemap e link delle email uscirebbero sbagliati
+    manage shell --no-imports -c "from wagtail.models import Site
+Site.objects.filter(is_default_site=True, hostname='localhost').update(hostname='$DOMAIN', port=443)"
     log_ok "Migrazioni applicate"
-    
-    # Collectstatic
-    python manage.py collectstatic --noinput --clear 2>/dev/null || python manage.py collectstatic --noinput
+
+    manage collectstatic --noinput --verbosity 0
     log_ok "File statici raccolti"
 }
 
-install_gunicorn_service() {
-    log_step "7/8" "Configurazione servizio Gunicorn..."
-    
-    if [ -f "$GUNICORN_SERVICE" ]; then
-        log_info "Servizio Gunicorn già configurato"
+install_superuser() {
+    log_step "7/8" "Creazione superuser admin..."
+
+    local exists
+    exists=$(manage shell --no-imports -c \
+        "from django.contrib.auth import get_user_model as m; print(m().objects.filter(is_superuser=True).exists())")
+
+    if [ "$exists" = "True" ]; then
+        log_info "Superuser già esistente"
         return 0
     fi
-    
-    # Crea file di servizio
-    cat > "$GUNICORN_SERVICE" << EOF
+
+    echo ""
+    log_warn "Crea un superuser per l'admin:"
+    manage createsuperuser
+}
+
+install_gunicorn_service() {
+    log_step "8/8" "Servizio Gunicorn..."
+
+    if [ -f "$SERVICE_FILE" ]; then
+        log_info "Servizio già configurato, resta com'è: $SERVICE_FILE"
+        grep -q "$SETTINGS" "$SERVICE_FILE" ||
+            log_warn "Il servizio non usa $SETTINGS: il sito parte in modalità di sviluppo"
+    else
+        cat > "$SERVICE_FILE" << EOF
 [Unit]
 Description=Gunicorn daemon for Studio Legale
-Requires=postgresql.service
+Wants=postgresql.service
 After=network.target postgresql.service
 
 [Service]
-User=www
-Group=www
+User=$APP_USER
+Group=$APP_USER
 WorkingDirectory=$APP_DIR
-Environment="PATH=$APP_DIR/venv/bin"
-ExecStart=$APP_DIR/venv/bin/gunicorn --workers 3 --bind unix:$APP_DIR/gunicorn.sock sld_project.wsgi:application
+RuntimeDirectory=$SERVICE_NAME
+Environment="DJANGO_SETTINGS_MODULE=$SETTINGS"
+ExecStart=$APP_DIR/venv/bin/gunicorn --workers 3 --bind unix:$SOCKET sld_project.wsgi:application
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 EOF
-    
-    # Attiva servizio
-    systemctl daemon-reload
-    systemctl enable "$GUNICORN_SERVICE_NAME"
-    
-    log_ok "Servizio Gunicorn installato"
-}
-
-install_superuser() {
-    log_step "8/8" "Creazione superuser admin..."
-    
-    cd "$APP_DIR"
-    source venv/bin/activate
-    
-    # Controlla se esistono già superuser
-    SUPERUSER_EXISTS=$(python manage.py shell -c "from django.contrib.auth import get_user_model; User = get_user_model(); print(User.objects.filter(is_superuser=True).exists())" 2>/dev/null || echo "False")
-    
-    if [ "$SUPERUSER_EXISTS" = "True" ]; then
-        log_info "Superuser già esistente"
-        return 0
+        systemctl daemon-reload
+        systemctl enable --quiet "$SERVICE_NAME"
     fi
-    
-    echo ""
-    log_warn "Crea un superuser per l'admin:"
-    python manage.py createsuperuser
+    systemctl restart "$SERVICE_NAME"
+
+    # Il sito risponde davvero? Senza passare da Nginx, che può non essere ancora pronto
+    grep -q "$SOCKET" "$SERVICE_FILE" || return 0
+    local status
+    for _ in {1..30}; do
+        status=$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOCKET" \
+            -H "Host: $DOMAIN" -H "X-Forwarded-Proto: https" http://localhost/admin/login/ || true)
+        [ "$status" != "200" ] || break
+        sleep 1
+    done
+    if [ "$status" != "200" ]; then
+        log_error "Il servizio è partito ma il sito non risponde (codice $status)"
+        echo "  Controlla con: journalctl -u $SERVICE_NAME -n 50"
+        exit 1
+    fi
+    log_ok "Servizio Gunicorn attivo"
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# CONFIGURAZIONE NGINX (OPZIONALE)
+# CONFIGURAZIONE NGINX (DA APPLICARE A MANO)
 # ═══════════════════════════════════════════════════════════════════════════
 
-show_nginx_config() {
-    log_header "CONFIGURAZIONE NGINX"
-    
-    echo ""
-    echo -e "${CYAN}Esempio configurazione Nginx per $DOMAIN:${NC}"
-    echo ""
-    cat << 'EOF'
-# Redirect HTTP → HTTPS
+fill_nginx() {
+    sed -e "s|DOMAIN_PLACEHOLDER|$DOMAIN|g" -e "s|APP_DIR_PLACEHOLDER|$APP_DIR|g" -e "s|SOCKET_PLACEHOLDER|$SOCKET|g"
+}
+
+show_nginx_http() {
+    fill_nginx << 'EOF'
+# HTTP: verifica del certificato, il resto passa a HTTPS
 server {
     listen 80;
     listen [::]:80;
     server_name DOMAIN_PLACEHOLDER www.DOMAIN_PLACEHOLDER;
-    return 301 https://DOMAIN_PLACEHOLDER$request_uri;
+
+    location ^~ /.well-known/acme-challenge/ { root APP_DIR_PLACEHOLDER; }
+    location / { return 301 https://DOMAIN_PLACEHOLDER$request_uri; }
+}
+EOF
 }
 
+show_nginx_https() {
+    fill_nginx << 'EOF'
 # Redirect www → naked domain
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name www.DOMAIN_PLACEHOLDER;
-    
-    ssl_certificate /path/to/fullchain.pem;
-    ssl_certificate_key /path/to/privkey.pem;
-    
+
+    ssl_certificate /etc/letsencrypt/live/DOMAIN_PLACEHOLDER/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/DOMAIN_PLACEHOLDER/privkey.pem;
+
     return 301 https://DOMAIN_PLACEHOLDER$request_uri;
 }
 
@@ -328,18 +375,24 @@ server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name DOMAIN_PLACEHOLDER;
-    
-    ssl_certificate /path/to/fullchain.pem;
-    ssl_certificate_key /path/to/privkey.pem;
-    
-    root APP_DIR_PLACEHOLDER;
-    
+
+    ssl_certificate /etc/letsencrypt/live/DOMAIN_PLACEHOLDER/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/DOMAIN_PLACEHOLDER/privkey.pem;
+
+    server_tokens off;
+
+    # Allegati: senza questa riga Nginx rifiuta quelli oltre 1 MB
+    client_max_body_size 25M;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
     location /static/ {
         alias APP_DIR_PLACEHOLDER/static/;
         expires 30d;
         add_header Cache-Control "public, immutable";
     }
-    
+
     # Allegati dei clienti: si scaricano solo dall'admin
     location ^~ /media/appointments/ { return 404; }
     location ^~ /media/domiciliazioni/ { return 404; }
@@ -349,9 +402,9 @@ server {
         alias APP_DIR_PLACEHOLDER/media/;
         expires 7d;
     }
-    
+
     location / {
-        proxy_pass http://unix:APP_DIR_PLACEHOLDER/gunicorn.sock;
+        proxy_pass http://unix:SOCKET_PLACEHOLDER;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -359,11 +412,34 @@ server {
     }
 }
 EOF
+}
+
+show_next_steps() {
+    log_header "PROSSIMI PASSI"
     echo ""
-    echo -e "${YELLOW}Sostituisci:${NC}"
-    echo "  - DOMAIN_PLACEHOLDER → $DOMAIN"
-    echo "  - APP_DIR_PLACEHOLDER → $APP_DIR"
-    echo "  - /path/to/... → percorso certificati SSL"
+    echo "  Restano Nginx e il certificato. Con aaPanel crea il sito e il certificato dal"
+    echo "  pannello, poi riporta nella sua configurazione le righe del passo 3."
+    echo ""
+    echo -e "${CYAN}1. In un file nuovo della configurazione Nginx:${NC}"
+    echo ""
+    show_nginx_http
+    echo ""
+    echo -e "${CYAN}2. Ricarica Nginx e richiedi il certificato (serve il pacchetto certbot):${NC}"
+    echo ""
+    echo "nginx -t && systemctl reload nginx"
+    echo "certbot certonly --webroot -w $APP_DIR -d $DOMAIN -d www.$DOMAIN --deploy-hook 'systemctl reload nginx'"
+    echo ""
+    echo -e "${CYAN}3. Nello stesso file aggiungi, poi ricarica Nginx:${NC}"
+    echo ""
+    show_nginx_https
+    echo ""
+    echo -e "${CYAN}4. Facoltativo, pagine e testi di esempio da personalizzare:${NC}"
+    echo ""
+    echo "cd $APP_DIR && runuser -u $APP_USER -- env DJANGO_SETTINGS_MODULE=$SETTINGS venv/bin/python manage.py setup_demo_data"
+    echo ""
+    echo -e "${CYAN}5. Entra in https://$DOMAIN/admin/, compila Impostazioni Studio e verifica il sito:${NC}"
+    echo ""
+    echo "bash $APP_DIR/scripts/2_verifiche.sh $DOMAIN"
     echo ""
 }
 
@@ -373,13 +449,12 @@ EOF
 
 main() {
     echo ""
-    echo -e "${BOLD}${CYAN}"
-    echo "  ╔═══════════════════════════════════════════════════════════════╗"
-    echo "  ║   Installazione Studio Legale - Wagtail CMS                   ║"
-    echo "  ║   $(date '+%Y-%m-%d %H:%M:%S')                                      ║"
-    echo "  ╚═══════════════════════════════════════════════════════════════╝"
-    echo -e "${NC}"
-    
+    echo -e "${BOLD}${CYAN}  Installazione Studio Legale - Wagtail CMS${NC}"
+    echo ""
+
+    check_configuration
+    check_root
+
     # Mostra configurazione
     echo -e "${CYAN}Configurazione:${NC}"
     echo "  Dominio:     $DOMAIN"
@@ -387,8 +462,9 @@ main() {
     echo "  Repository:  $REPO_URL"
     echo "  Branch:      $BRANCH"
     echo "  Database:    $DB_NAME"
+    echo "  Utente:      $APP_USER"
     echo ""
-    
+
     # Conferma
     read -p "Procedere con l'installazione? (y/N) " -n 1 -r
     echo ""
@@ -396,50 +472,23 @@ main() {
         echo "Installazione annullata."
         exit 0
     fi
-    
+
     log_header "CONTROLLI"
-    check_root
-    check_aapanel
     check_prerequisites
-    
+
     log_header "INSTALLAZIONE"
     install_database
     install_app_directory
-    install_git_clone
+    install_code
     install_virtualenv
     install_env_file
     install_django_setup
-    install_gunicorn_service
     install_superuser
-    
+    install_gunicorn_service
+
     log_header "INSTALLAZIONE COMPLETATA"
-    
-    echo ""
-    echo -e "${GREEN}✓ Installazione completata con successo!${NC}"
-    echo ""
-    echo -e "${CYAN}Prossimi passi:${NC}"
-    echo ""
-    echo "  1. Verifica/modifica il file .env:"
-    echo -e "     ${YELLOW}nano $APP_DIR/.env${NC}"
-    echo ""
-    echo "  2. Configura Nginx (vedi configurazione sotto)"
-    echo ""
-    echo "  3. Genera certificato SSL con Let's Encrypt:"
-    echo -e "     ${YELLOW}certbot certonly --webroot -w $APP_DIR -d $DOMAIN -d www.$DOMAIN${NC}"
-    echo ""
-    echo "  4. Avvia il servizio Gunicorn:"
-    echo -e "     ${YELLOW}systemctl start $GUNICORN_SERVICE_NAME${NC}"
-    echo ""
-    echo "  5. Riavvia Nginx:"
-    echo -e "     ${YELLOW}systemctl reload nginx${NC}"
-    echo ""
-    echo "  6. Accedi all'admin:"
-    echo -e "     ${YELLOW}https://$DOMAIN/admin/${NC}"
-    echo ""
-    
-    # Mostra config nginx
-    show_nginx_config
+    show_next_steps
 }
 
-# Esegui
-main "$@"
+# Esegui, tranne quando i test caricano solo le funzioni
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

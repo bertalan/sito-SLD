@@ -117,6 +117,10 @@ else
     echo ""
     echo -e "${BLUE}Oppure:${NC}"
     echo "  git merge --abort  # per annullare"
+    if [ "$STASHED" = true ]; then
+        echo ""
+        echo -e "${YELLOW}Le tue modifiche non committate sono ancora nello stash: alla fine riprendile con git stash pop${NC}"
+    fi
     exit 1
 fi
 
@@ -126,7 +130,7 @@ if [ "$STASHED" = true ]; then
     if git stash pop; then
         echo -e "${GREEN}✓ Modifiche ripristinate${NC}"
     else
-        echo -e "${YELLOW}⚠️  Conflitti nello stash. Risolvi manualmente con: git stash show -p | git apply${NC}"
+        echo -e "${YELLOW}⚠️  Conflitti con le tue modifiche. Risolvi i file indicati, poi: git stash drop${NC}"
     fi
 fi
 
@@ -138,9 +142,15 @@ echo -e "${GREEN}═════════════════════
 echo ""
 echo -e "${BLUE}Prossimi passi:${NC}"
 echo "  1. Verifica le modifiche: git log --oneline -10"
-echo "  2. Esegui le migrazioni:"
-echo "     - Docker: docker compose exec web python manage.py migrate"
-echo "     - Prod:   python manage.py migrate"
-echo "  3. Esegui i test: python manage.py test"
-echo "  4. Push: git push origin main"
+echo "  2. Esegui i test: pip install -r requirements-test.txt && python -m pytest"
+echo "  3. Push: git push origin main"
+echo "  4. Aggiorna il sito:"
+echo "     - Docker: docker compose up -d --build"
+echo "               docker compose exec web python manage.py migrate"
+echo "     - Server: rilancia 1_install.sh, se il sito è stato installato così. A mano, con l'ambiente virtuale attivo:"
+echo "               export DJANGO_SETTINGS_MODULE=sld_project.settings.production"
+echo "               pip install -r requirements.txt"
+echo "               python manage.py migrate"
+echo "               python manage.py collectstatic --noinput"
+echo "               poi riavvia il servizio, come root: systemctl restart gunicorn_studio"
 echo ""

@@ -2,29 +2,19 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # Script di Verifica Produzione - Studio Legale Wagtail CMS
 # ═══════════════════════════════════════════════════════════════════════════
-# Esegui con: ./2_verifiche.sh
-# Richiede: curl, openssl, dig
+# Uso: bash 2_verifiche.sh miodominio.it
+# Legge soltanto, una richiesta alla volta. Richiede: curl, openssl
 # ═══════════════════════════════════════════════════════════════════════════
 
-# Non usare set -e per permettere al script di continuare
+# Non usare set -e: un controllo fallito non deve fermare gli altri
 
-# ═══════════════════════════════════════════════════════════════════════════
-# CONFIGURAZIONE - MODIFICA QUESTI VALORI PER IL TUO PROGETTO
-# ═══════════════════════════════════════════════════════════════════════════
+# Dominio da verificare: il primo argomento, altrimenti questo (senza www)
+DOMAIN="${1:-example.com}"
 
-# Dominio principale (senza www)
-DOMAIN="example.com"
-
-# Base URL (di solito https://DOMAIN)
+DOMAIN="${DOMAIN#*://}"
+DOMAIN="${DOMAIN%%/*}"
+DOMAIN="${DOMAIN#www.}"
 BASE_URL="https://${DOMAIN}"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# FINE CONFIGURAZIONE - NON MODIFICARE SOTTO QUESTA RIGA
-# ═══════════════════════════════════════════════════════════════════════════
-
-# Domini derivati
-DOMAIN_WWW="www.${DOMAIN}"
-DOMAIN_NAKED="${DOMAIN}"
 
 # Colori
 RED='\033[0;31m'
@@ -34,9 +24,6 @@ BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 BOLD='\033[1m'
-
-# Flag curl per ignorare errori SSL temporanei
-CURL_OPTS="-sk"
 
 # Contatori
 PASS=0
@@ -51,184 +38,153 @@ print_header() {
     echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
 }
 
-print_section() {
-    echo ""
-    echo -e "${CYAN}▶ $1${NC}"
-    echo -e "${CYAN}───────────────────────────────────────────────────────────────${NC}"
+pass() { echo -e "  ${GREEN}✓${NC} $1"; PASS=$((PASS + 1)); }
+fail() { echo -e "  ${RED}✗${NC} $1"; FAIL=$((FAIL + 1)); }
+warn() { echo -e "  ${YELLOW}⚠${NC} $1"; WARN=$((WARN + 1)); }
+info() { echo -e "  ${BLUE}ℹ${NC} $1"; }
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+CURL=(curl -sS --max-time 30)
+
+# Una richiesta. Corpo in $BODY, intestazioni in $HEADERS, più CODE, LOCATION, IP, TTFB e HTTP
+fetch() {
+    local result
+    : > "$TMP/headers"; : > "$TMP/body"
+    result=$("${CURL[@]}" --compressed -D "$TMP/headers" -o "$TMP/body" \
+        -w '%{http_code}|%{redirect_url}|%{remote_ip}|%{time_starttransfer}|%{http_version}' "$1" 2>"$TMP/error")
+    CURL_EXIT=$?
+    IFS='|' read -r CODE LOCATION IP TTFB HTTP <<< "$result"
+    HEADERS=$(LC_ALL=C tr -d '\r' < "$TMP/headers")
+    # Su una riga sola: un tag può andare a capo
+    BODY=$(LC_ALL=C tr -d '\0\r' < "$TMP/body" | LC_ALL=C tr '\n\t' '  ')
+    sleep 0.3  # un firewall può bloccare chi fa troppe richieste ravvicinate
 }
 
-pass() {
-    echo -e "  ${GREEN}✓${NC} $1"
-    PASS=$((PASS + 1))
+# Valore di un'intestazione dell'ultima richiesta
+header() {
+    echo "$HEADERS" | grep -i "^$1:" | head -1 | cut -d: -f2- | clean
 }
 
-fail() {
-    echo -e "  ${RED}✗${NC} $1"
-    FAIL=$((FAIL + 1))
+# Toglie gli spazi in più. Non con xargs, che si ferma su un apostrofo
+clean() {
+    sed -E "s/[[:space:]]+/ /g; s/^ //; s/ $//; s/&#x27;|&#39;/'/g; s/&quot;/\"/g; s/&amp;/\&/g"
 }
 
-warn() {
-    echo -e "  ${YELLOW}⚠${NC} $1"
-    WARN=$((WARN + 1))
+# Contenuto di un meta tag della homepage: meta 'name="description"'
+meta() {
+    echo "$HOME_BODY" | grep -oE "<meta[^>]*$1[^>]*>" | head -1 | grep -oE 'content="[^"]*"' | cut -d'"' -f2 | clean
 }
 
-info() {
-    echo -e "  ${BLUE}ℹ${NC} $1"
+# Indirizzo completo di un link della homepage
+absolute() {
+    case "$1" in
+        http://*|https://*) echo "$1" ;;
+        //*) echo "https:$1" ;;
+        *) echo "${BASE_URL}/${1#/}" ;;
+    esac
+}
+
+# Un indirizzo è del sito, con o senza www?
+own_address() {
+    [[ "$1" == "https://${DOMAIN}"* || "$1" == "https://www.${DOMAIN}"* ]]
+}
+
+check_resource() {
+    fetch "$2"
+    if [ "$CODE" = "200" ]; then pass "$1 accessibile"; else fail "$1 non accessibile (${CODE}): $2"; fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 1. DNS E CONNETTIVITÀ
+# 1. CONNETTIVITÀ E REDIRECT
 # ═══════════════════════════════════════════════════════════════════════════
-check_dns() {
-    print_header "1. DNS E CONNETTIVITÀ"
-    
-    print_section "Risoluzione DNS"
-    
-    # DNS www
-    WWW_IP=$(dig +short ${DOMAIN_WWW} | tail -1)
-    if [ -n "$WWW_IP" ]; then
-        pass "${DOMAIN_WWW} → ${WWW_IP}"
-    else
-        fail "${DOMAIN_WWW} non risolve"
+check_connection() {
+    print_header "1. CONNETTIVITÀ E REDIRECT"
+
+    fetch "${BASE_URL}/"
+    case "$CURL_EXIT" in
+        35|51|58|60)
+            fail "Certificato non valido per ${DOMAIN}: $(head -1 "$TMP/error")"
+            info "Gli altri controlli proseguono senza verificare il certificato"
+            CURL+=(-k)
+            fetch "${BASE_URL}/"
+            ;;
+        0) pass "Certificato valido per ${DOMAIN}" ;;
+    esac
+    HOME_BODY="$BODY"
+    HOME_HEADERS="$HEADERS"
+
+    if [ "$CODE" != "200" ]; then
+        fail "Homepage non disponibile (codice ${CODE:-000}) $(head -1 "$TMP/error")"
+        return 1
     fi
-    
-    # DNS naked
-    NAKED_IP=$(dig +short ${DOMAIN_NAKED} | tail -1)
-    if [ -n "$NAKED_IP" ]; then
-        pass "${DOMAIN_NAKED} → ${NAKED_IP}"
+    pass "Homepage → 200 OK (${IP})"
+
+    local ms
+    ms=$(awk -v t="$TTFB" 'BEGIN { printf "%d", t * 1000 }')
+    if [ "$ms" -lt 500 ]; then
+        pass "Tempo di risposta: ${ms} ms"
+    elif [ "$ms" -lt 1000 ]; then
+        warn "Tempo di risposta: ${ms} ms (meglio sotto 500)"
     else
-        fail "${DOMAIN_NAKED} non risolve"
+        fail "Tempo di risposta: ${ms} ms (troppo lento, oltre 1000)"
     fi
-    
-    # Confronto IP
-    if [ "$WWW_IP" = "$NAKED_IP" ]; then
-        info "Entrambi i domini puntano allo stesso IP"
+
+    if [ "$HTTP" = "2" ] || [ "$HTTP" = "3" ]; then
+        pass "HTTP/${HTTP} attivo"
+    elif curl -V | grep -q HTTP2; then
+        warn "HTTP/2 non attivo (HTTP/${HTTP})"
     else
-        warn "I domini puntano a IP diversi (www: ${WWW_IP}, naked: ${NAKED_IP})"
+        info "HTTP/2 non verificabile: questo curl non lo supporta"
     fi
-    
-    print_section "Redirect HTTP → HTTPS"
-    
-    # Test redirect HTTP
-    HTTP_RESPONSE=$(curl $CURL_OPTS -I -L --max-redirs 0 "http://${DOMAIN_NAKED}/" 2>/dev/null)
-    HTTP_CODE=$(echo "$HTTP_RESPONSE" | head -1 | awk '{print $2}')
-    
-    if [ "$HTTP_CODE" = "301" ] || [ "$HTTP_CODE" = "302" ]; then
-        REDIRECT_LOC=$(echo "$HTTP_RESPONSE" | grep -i "^location:" | head -1 | tr -d '\r')
-        if echo "$REDIRECT_LOC" | grep -qi "https://"; then
-            pass "HTTP → HTTPS redirect attivo (${HTTP_CODE})"
-        else
-            warn "Redirect presente ma non verso HTTPS"
-        fi
+
+    fetch "http://${DOMAIN}/"
+    if [[ "$CODE" =~ ^30[1278]$ && "$LOCATION" == https://* ]]; then
+        pass "HTTP → HTTPS (${CODE})"
     else
-        fail "HTTP non redireziona a HTTPS (code: ${HTTP_CODE})"
+        fail "HTTP non porta a HTTPS (codice ${CODE}, verso: ${LOCATION:-nessuno})"
     fi
-    
-    print_section "Redirect www → naked"
-    
-    # Test redirect www domain
-    WWW_RESPONSE=$(curl $CURL_OPTS -I -L --max-redirs 0 "https://${DOMAIN_WWW}/" 2>/dev/null)
-    WWW_CODE=$(echo "$WWW_RESPONSE" | head -1 | awk '{print $2}')
-    WWW_LOC=$(echo "$WWW_RESPONSE" | grep -i "^location:" | head -1 | tr -d '\r')
-    
-    if [ "$WWW_CODE" = "301" ]; then
-        if echo "$WWW_LOC" | grep -q "${DOMAIN_NAKED}"; then
-            pass "www → naked redirect attivo (301)"
-        else
-            warn "Redirect 301 ma non verso naked domain"
-            info "Location: ${WWW_LOC:-nessuno}"
-        fi
-    elif [ "$WWW_CODE" = "200" ]; then
-        fail "www serve contenuto invece di redirect (SEO: contenuto duplicato!)"
+
+    fetch "https://www.${DOMAIN}/"
+    if [ "$CURL_EXIT" -ne 0 ]; then
+        fail "www.${DOMAIN} non raggiungibile: $(head -1 "$TMP/error")"
+    elif [[ "$CODE" =~ ^30[18]$ && "$LOCATION" == "https://${DOMAIN}/"* ]]; then
+        pass "www → dominio principale (${CODE})"
+    elif [ "$CODE" = "200" ]; then
+        fail "www mostra il sito invece del redirect (contenuto duplicato per i motori di ricerca)"
     else
-        warn "www restituisce code ${WWW_CODE}"
-        info "Location: ${WWW_LOC:-nessuno}"
-    fi
-    
-    print_section "Tempo di risposta (TTFB)"
-    
-    TTFB=$(curl $CURL_OPTS -o /dev/null -w "%{time_starttransfer}" "${BASE_URL}/" 2>/dev/null)
-    TTFB_MS=$(echo "$TTFB * 1000" | bc 2>/dev/null || echo "N/A")
-    
-    if [ "$TTFB_MS" != "N/A" ]; then
-        TTFB_INT=${TTFB_MS%.*}
-        if [ "$TTFB_INT" -lt 500 ]; then
-            pass "TTFB: ${TTFB_MS}ms (< 500ms)"
-        elif [ "$TTFB_INT" -lt 1000 ]; then
-            warn "TTFB: ${TTFB_MS}ms (500-1000ms)"
-        else
-            fail "TTFB: ${TTFB_MS}ms (> 1000ms - troppo lento)"
-        fi
-    else
-        info "TTFB: ${TTFB}s"
+        warn "www risponde ${CODE}, verso: ${LOCATION:-nessuno}"
     fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 2. SSL/TLS
 # ═══════════════════════════════════════════════════════════════════════════
+
+# Il server accetta una versione di TLS? Conta il cifrario concordato: openssl scrive il nome
+# della versione anche se è rifiutata, e sul Mac esce con errore anche se il collegamento riesce
+tls() {
+    openssl s_client "$1" -servername "$DOMAIN" -connect "${DOMAIN}:443" </dev/null >"$TMP/tls" 2>/dev/null
+    grep 'Cipher is' "$TMP/tls" | grep -qv '(NONE)' && cp "$TMP/tls" "$TMP/cert"
+}
+
 check_ssl() {
     print_header "2. SSL/TLS"
-    
-    print_section "Certificato SSL (naked domain)"
-    
-    # Ottieni info certificato dal naked domain (quello principale)
-    CERT_INFO=$(echo | openssl s_client -servername ${DOMAIN_NAKED} -connect ${DOMAIN_NAKED}:443 2>/dev/null | openssl x509 -noout -dates -subject 2>/dev/null)
-    
-    if [ -n "$CERT_INFO" ]; then
-        # Scadenza
-        EXPIRY=$(echo "$CERT_INFO" | grep "notAfter" | cut -d= -f2)
-        if [ -n "$EXPIRY" ]; then
-            # Prova prima formato macOS, poi Linux
-            EXPIRY_EPOCH=$(date -j -f "%b %d %T %Y %Z" "$EXPIRY" "+%s" 2>/dev/null || date -d "$EXPIRY" "+%s" 2>/dev/null)
-            NOW_EPOCH=$(date "+%s")
-            
-            if [ -n "$EXPIRY_EPOCH" ] && [ -n "$NOW_EPOCH" ]; then
-                DAYS_LEFT=$(( (EXPIRY_EPOCH - NOW_EPOCH) / 86400 ))
-                
-                if [ "$DAYS_LEFT" -gt 30 ]; then
-                    pass "Certificato valido (scade tra ${DAYS_LEFT} giorni)"
-                elif [ "$DAYS_LEFT" -gt 7 ]; then
-                    warn "Certificato scade tra ${DAYS_LEFT} giorni!"
-                else
-                    fail "Certificato scade tra ${DAYS_LEFT} giorni! RINNOVO URGENTE"
-                fi
-            else
-                info "Scadenza: ${EXPIRY}"
-            fi
-        fi
-        
-        # Subject
-        SUBJECT=$(echo "$CERT_INFO" | grep "subject" | sed 's/subject=//')
-        info "Subject: ${SUBJECT}"
-        
-        # Verifica che il CN contenga il dominio configurato
-        DOMAIN_BASE="${DOMAIN%%.*}"
-        if echo "$SUBJECT" | grep -qi "$DOMAIN_BASE"; then
-            pass "Certificato emesso per il dominio corretto"
-        else
-            fail "Certificato NON emesso per ${DOMAIN}!"
-        fi
+
+    if tls -tls1_3; then pass "TLS 1.3 supportato"; else warn "TLS 1.3 non supportato"; fi
+    if tls -tls1_2; then pass "TLS 1.2 supportato"; else fail "TLS 1.2 non supportato"; fi
+
+    local expiry
+    expiry=$(openssl x509 -noout -enddate -in "$TMP/cert" 2>/dev/null | cut -d= -f2)
+    if [ -z "$expiry" ]; then
+        fail "Scadenza del certificato non leggibile"
+    elif openssl x509 -noout -checkend $((21 * 86400)) -in "$TMP/cert" >/dev/null; then
+        pass "Certificato valido fino al ${expiry}"
+    elif openssl x509 -noout -checkend $((7 * 86400)) -in "$TMP/cert" >/dev/null; then
+        warn "Il certificato scade tra meno di 21 giorni: ${expiry}"
     else
-        fail "Impossibile ottenere info certificato"
-    fi
-    
-    print_section "Versione TLS"
-    
-    # Test TLS 1.3
-    TLS13=$(echo | openssl s_client -tls1_3 -connect ${DOMAIN_NAKED}:443 2>&1 | grep -c "TLSv1.3" || echo "0")
-    if [ "$TLS13" -gt 0 ]; then
-        pass "TLS 1.3 supportato"
-    else
-        warn "TLS 1.3 non supportato"
-    fi
-    
-    # Test TLS 1.2
-    TLS12=$(echo | openssl s_client -tls1_2 -connect ${DOMAIN_NAKED}:443 2>&1 | grep -c "TLSv1.2" || echo "0")
-    if [ "$TLS12" -gt 0 ]; then
-        pass "TLS 1.2 supportato"
-    else
-        fail "TLS 1.2 non supportato"
+        fail "Certificato scaduto o in scadenza entro 7 giorni: ${expiry}"
     fi
 }
 
@@ -237,74 +193,23 @@ check_ssl() {
 # ═══════════════════════════════════════════════════════════════════════════
 check_security_headers() {
     print_header "3. SECURITY HEADERS"
-    
-    HEADERS=$(curl $CURL_OPTS -I "${BASE_URL}/" 2>/dev/null)
-    
-    print_section "Headers di Sicurezza"
-    
-    # HSTS
-    if echo "$HEADERS" | grep -qi "strict-transport-security"; then
-        HSTS_VALUE=$(echo "$HEADERS" | grep -i "strict-transport-security" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-        pass "HSTS: ${HSTS_VALUE}"
+
+    HEADERS="$HOME_HEADERS"
+    local name value
+
+    value=$(header strict-transport-security)
+    if [ -n "$value" ]; then pass "HSTS: ${value}"; else fail "Strict-Transport-Security mancante"; fi
+
+    for name in X-Content-Type-Options X-Frame-Options Referrer-Policy Content-Security-Policy; do
+        value=$(header "$name")
+        if [ -n "$value" ]; then pass "${name}: ${value:0:60}"; else warn "${name} mancante"; fi
+    done
+
+    value=$(header server)
+    if [[ "$value" =~ /[0-9]|gunicorn ]]; then
+        warn "L'intestazione Server mostra la versione: ${value}"
     else
-        fail "HSTS mancante (Strict-Transport-Security)"
-    fi
-    
-    # X-Content-Type-Options
-    if echo "$HEADERS" | grep -qi "x-content-type-options"; then
-        pass "X-Content-Type-Options presente"
-    else
-        warn "X-Content-Type-Options mancante"
-    fi
-    
-    # X-Frame-Options
-    if echo "$HEADERS" | grep -qi "x-frame-options"; then
-        XFO=$(echo "$HEADERS" | grep -i "x-frame-options" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-        pass "X-Frame-Options: ${XFO}"
-    else
-        warn "X-Frame-Options mancante (clickjacking)"
-    fi
-    
-    # X-XSS-Protection
-    if echo "$HEADERS" | grep -qi "x-xss-protection"; then
-        pass "X-XSS-Protection presente"
-    else
-        info "X-XSS-Protection mancante (deprecato nei browser moderni)"
-    fi
-    
-    # Referrer-Policy
-    if echo "$HEADERS" | grep -qi "referrer-policy"; then
-        RP=$(echo "$HEADERS" | grep -i "referrer-policy" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-        pass "Referrer-Policy: ${RP}"
-    else
-        warn "Referrer-Policy mancante"
-    fi
-    
-    # Content-Security-Policy
-    if echo "$HEADERS" | grep -qi "content-security-policy"; then
-        pass "Content-Security-Policy presente"
-    else
-        warn "Content-Security-Policy mancante"
-    fi
-    
-    # Permissions-Policy
-    if echo "$HEADERS" | grep -qi "permissions-policy"; then
-        pass "Permissions-Policy presente"
-    else
-        info "Permissions-Policy mancante (opzionale)"
-    fi
-    
-    print_section "Server Header (Information Disclosure)"
-    
-    SERVER_HEADER=$(echo "$HEADERS" | grep -i "^server:" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-    if [ -n "$SERVER_HEADER" ]; then
-        if echo "$SERVER_HEADER" | grep -qiE "nginx/[0-9]|apache/[0-9]|gunicorn"; then
-            warn "Server header espone versione: ${SERVER_HEADER}"
-        else
-            info "Server: ${SERVER_HEADER}"
-        fi
-    else
-        pass "Server header nascosto"
+        pass "Versione del server nascosta (${value:-nessuna intestazione})"
     fi
 }
 
@@ -313,82 +218,31 @@ check_security_headers() {
 # ═══════════════════════════════════════════════════════════════════════════
 check_static_files() {
     print_header "4. FILE STATICI"
-    
-    print_section "Risorse statiche principali"
-    
-    # Homepage per trovare CSS/JS
-    HTML=$(curl $CURL_OPTS "${BASE_URL}/" 2>/dev/null)
-    
-    # Cerca primo CSS
-    CSS_URL=$(echo "$HTML" | grep -oE 'href="[^"]+\.css[^"]*"' | head -1 | sed 's/href="//;s/"$//')
-    if [ -n "$CSS_URL" ]; then
-        if [[ ! "$CSS_URL" =~ ^https?:// ]]; then
-            CSS_URL="${BASE_URL}${CSS_URL}"
-        fi
-        CSS_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "$CSS_URL" 2>/dev/null)
-        if [ "$CSS_CODE" = "200" ]; then
-            pass "CSS accessibile: ${CSS_URL##*/}"
-        else
-            fail "CSS non accessibile (${CSS_CODE}): ${CSS_URL##*/}"
-        fi
+
+    local path value
+
+    value=$(echo "$HOME_HEADERS" | grep -i '^content-encoding:' | cut -d: -f2- | clean)
+    if [ -n "$value" ]; then pass "Compressione attiva: ${value}"; else warn "Compressione non attiva"; fi
+
+    # Un file qualsiasi del sito: se /static/ non funziona mancano anche tutti gli altri
+    path=$(echo "$HOME_BODY" | grep -oE '(href|src)="[^"]*/static/[^"]+\.(css|js)[^"]*"' | head -1 | cut -d'"' -f2)
+    if [ -n "$path" ]; then
+        check_resource "/static/ (${path##*/})" "$(absolute "$path")"
+        value=$(header cache-control)
+        if [ -n "$value" ]; then pass "Cache-Control: ${value}"; else warn "Cache-Control mancante sui file statici"; fi
     else
-        info "Nessun CSS esterno trovato (potrebbe usare Tailwind CDN)"
+        warn "Nessun file di /static/ nella homepage"
     fi
-    
-    # Logo
-    LOGO_URL=$(echo "$HTML" | grep -oE 'src="[^"]*logo[^"]*\.(svg|png|jpg)[^"]*"' | head -1 | sed 's/src="//;s/"$//' || echo "")
-    if [ -n "$LOGO_URL" ]; then
-        if [[ ! "$LOGO_URL" =~ ^https?:// ]]; then
-            LOGO_URL="${BASE_URL}${LOGO_URL}"
-        fi
-        LOGO_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "$LOGO_URL" 2>/dev/null)
-        if [ "$LOGO_CODE" = "200" ]; then
-            pass "Logo accessibile"
-        else
-            fail "Logo non accessibile (${LOGO_CODE})"
-        fi
-    fi
-    
-    # Favicon
-    FAVICON_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}/favicon.ico" 2>/dev/null)
-    if [ "$FAVICON_CODE" = "200" ]; then
-        pass "Favicon /favicon.ico accessibile"
+
+    path=$(echo "$HOME_BODY" | grep -oE 'src="[^"]*logo[^"]*\.(svg|png|jpe?g|webp)[^"]*"' | head -1 | cut -d'"' -f2)
+    if [ -n "$path" ]; then check_resource "Logo" "$(absolute "$path")"; fi
+
+    path=$(echo "$HOME_BODY" | grep -oE '<link[^>]*rel="(shortcut )?icon"[^>]*>' | head -1 |
+        grep -oE 'href="[^"]*"' | cut -d'"' -f2)
+    if [ -n "$path" ]; then
+        check_resource "Favicon" "$(absolute "$path")"
     else
-        # Prova altri path
-        FAVICON_CODE2=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}/static/favicon.ico" 2>/dev/null)
-        if [ "$FAVICON_CODE2" = "200" ]; then
-            pass "Favicon accessibile in /static/"
-        else
-            warn "Favicon non trovata in path standard"
-        fi
-    fi
-    
-    print_section "Compressione"
-    
-    # Test gzip
-    GZIP_TEST=$(curl $CURL_OPTS -H "Accept-Encoding: gzip" -I "${BASE_URL}/" 2>/dev/null | grep -i "content-encoding")
-    if echo "$GZIP_TEST" | grep -qi "gzip\|br"; then
-        pass "Compressione attiva: $(echo $GZIP_TEST | tr -d '\r' | xargs)"
-    else
-        warn "Compressione gzip/brotli non rilevata"
-    fi
-    
-    print_section "Caching Headers"
-    
-    # Test su risorsa statica
-    if [ -n "$CSS_URL" ]; then
-        CACHE_HEADERS=$(curl $CURL_OPTS -I "$CSS_URL" 2>/dev/null)
-        
-        if echo "$CACHE_HEADERS" | grep -qi "cache-control"; then
-            CC=$(echo "$CACHE_HEADERS" | grep -i "cache-control" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-            pass "Cache-Control su CSS: ${CC}"
-        else
-            warn "Cache-Control mancante su risorse statiche"
-        fi
-        
-        if echo "$CACHE_HEADERS" | grep -qi "etag"; then
-            pass "ETag presente"
-        fi
+        warn "Favicon mancante: caricala in Impostazioni Studio"
     fi
 }
 
@@ -397,94 +251,53 @@ check_static_files() {
 # ═══════════════════════════════════════════════════════════════════════════
 check_seo() {
     print_header "5. SEO & META TAGS"
-    
-    HTML=$(curl $CURL_OPTS "${BASE_URL}/" 2>/dev/null)
-    
-    print_section "Meta Tags Homepage"
-    
-    # Title - cerca il tag title
-    TITLE=$(echo "$HTML" | grep -oE '<title[^>]*>[^<]+</title>' | sed 's/<title[^>]*>//;s/<\/title>//' | head -1 | xargs)
-    if [ -n "$TITLE" ]; then
-        TITLE_LEN=${#TITLE}
-        if [ "$TITLE_LEN" -le 60 ]; then
-            pass "Title (${TITLE_LEN} chars): ${TITLE:0:60}"
-        else
-            warn "Title troppo lungo (${TITLE_LEN} chars): ${TITLE:0:60}..."
-        fi
+
+    local value property
+
+    value=$(echo "$HOME_BODY" | grep -oE '<title[^>]*>[^<]*</title>' | head -1 | sed -E 's/<[^>]*>//g' | clean)
+    if [ -z "$value" ]; then
+        fail "Tag <title> mancante o vuoto"
+    elif [ "${#value}" -le 60 ]; then
+        pass "Title (${#value} caratteri): ${value}"
     else
-        fail "Tag <title> mancante"
+        warn "Title troppo lungo (${#value} caratteri): ${value:0:60}..."
     fi
-    
-    # Meta description
-    META_DESC=$(echo "$HTML" | grep -oE 'name="description" content="[^"]*"' | sed 's/name="description" content="//;s/"$//' | head -1)
-    if [ -n "$META_DESC" ]; then
-        DESC_LEN=${#META_DESC}
-        if [ "$DESC_LEN" -le 160 ]; then
-            pass "Meta description (${DESC_LEN} chars)"
-        else
-            warn "Meta description troppo lunga (${DESC_LEN} chars)"
-        fi
-    else
+
+    value=$(meta 'name="description"')
+    if [ -z "$value" ]; then
         fail "Meta description mancante"
+    elif [ "${#value}" -le 160 ]; then
+        pass "Meta description (${#value} caratteri)"
+    else
+        warn "Meta description troppo lunga (${#value} caratteri)"
     fi
-    
-    # Robots
-    if echo "$HTML" | grep -qi 'name="robots"'; then
-        ROBOTS=$(echo "$HTML" | grep -oE 'name="robots" content="[^"]*"' | sed 's/name="robots" content="//;s/"$//' | head -1)
-        if echo "$ROBOTS" | grep -qi "noindex"; then
-            fail "robots: ${ROBOTS} (ATTENZIONE: noindex!)"
+
+    value=$(meta 'name="robots"')
+    if [[ "$value" == *noindex* ]]; then
+        fail "Meta robots: ${value}. I motori di ricerca ignorano il sito"
+    else
+        pass "Meta robots: ${value:-non indicato, vale index,follow}"
+    fi
+
+    value=$(echo "$HOME_BODY" | grep -oE '<link[^>]*rel="canonical"[^>]*>' | head -1 | grep -oE 'href="[^"]*"' | cut -d'"' -f2)
+    if [ -z "$value" ]; then
+        warn "Canonical mancante"
+    elif own_address "$value"; then
+        pass "Canonical: ${value}"
+    else
+        fail "Canonical di un altro dominio: ${value}"
+    fi
+
+    for property in title description type; do
+        if [ -n "$(meta "property=\"og:${property}\"")" ]; then
+            pass "og:${property} presente"
         else
-            pass "Meta robots: ${ROBOTS}"
+            warn "og:${property} mancante"
         fi
-    else
-        info "Meta robots non specificato (default: index,follow)"
-    fi
-    
-    # Canonical
-    CANONICAL=$(echo "$HTML" | grep -oE 'rel="canonical" href="[^"]*"' | sed 's/rel="canonical" href="//;s/"$//' | head -1)
-    if [ -n "$CANONICAL" ]; then
-        pass "Canonical: ${CANONICAL}"
-    else
-        warn "Canonical URL mancante"
-    fi
-    
-    print_section "Open Graph"
-    
-    # og:title
-    if echo "$HTML" | grep -qi 'property="og:title"'; then
-        pass "og:title presente"
-    else
-        warn "og:title mancante"
-    fi
-    
-    # og:description
-    if echo "$HTML" | grep -qi 'property="og:description"'; then
-        pass "og:description presente"
-    else
-        warn "og:description mancante"
-    fi
-    
-    # og:image
-    OG_IMAGE=$(echo "$HTML" | grep -oE 'property="og:image" content="[^"]*"' | sed 's/property="og:image" content="//;s/"$//' | head -1)
-    if [ -n "$OG_IMAGE" ]; then
-        pass "og:image: ${OG_IMAGE:0:50}..."
-        # Verifica accessibilità
-        IMG_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "$OG_IMAGE" 2>/dev/null)
-        if [ "$IMG_CODE" = "200" ]; then
-            pass "og:image accessibile"
-        else
-            fail "og:image non accessibile (${IMG_CODE})"
-        fi
-    else
-        warn "og:image mancante"
-    fi
-    
-    # og:type
-    if echo "$HTML" | grep -qi 'property="og:type"'; then
-        pass "og:type presente"
-    else
-        info "og:type mancante"
-    fi
+    done
+
+    value=$(meta 'property="og:image"')
+    if [ -n "$value" ]; then check_resource "og:image" "$(absolute "$value")"; else warn "og:image mancante"; fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -492,236 +305,114 @@ check_seo() {
 # ═══════════════════════════════════════════════════════════════════════════
 check_schema_org() {
     print_header "6. SCHEMA.ORG JSON-LD"
-    
-    print_section "Homepage - LegalService"
-    
-    HTML=$(curl $CURL_OPTS "${BASE_URL}/" 2>/dev/null)
-    
-    # Estrai JSON-LD - cerca script con type application/ld+json
-    JSONLD=$(echo "$HTML" | tr '\n' ' ' | grep -oE '<script type="application/ld\+json">[^<]+</script>' | sed 's/<script type="application\/ld+json">//;s/<\/script>//' | head -1)
-    
-    if [ -n "$JSONLD" ]; then
-        pass "JSON-LD trovato"
-        
-        # Verifica LegalService
-        if echo "$JSONLD" | grep -q '"LegalService"'; then
-            pass "LegalService presente"
-        else
-            warn "LegalService non trovato"
-        fi
-        
-        # Verifica address diretto su LegalService
-        if echo "$JSONLD" | grep -q '"address"'; then
-            pass "Proprietà 'address' presente"
-        else
-            fail "LegalService SENZA 'address' diretto"
-        fi
-        
-        # Verifica postalCode
-        if echo "$JSONLD" | grep -q '"postalCode"'; then
-            POSTAL_CODE=$(echo "$JSONLD" | grep -oE '"postalCode"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1)
-            if echo "$POSTAL_CODE" | grep -q '""'; then
-                fail "postalCode presente ma VUOTO (compila CAP in admin)"
-            else
-                pass "postalCode presente: ${POSTAL_CODE}"
-            fi
-        else
-            fail "postalCode MANCANTE nel JSON-LD"
-        fi
-        
-        # Verifica addressRegion
-        if echo "$JSONLD" | grep -q '"addressRegion"'; then
-            pass "addressRegion presente"
-        else
-            warn "addressRegion mancante"
-        fi
-        
-    else
-        fail "Nessun JSON-LD trovato nella homepage"
+
+    local jsonld field
+    jsonld=$(echo "$HOME_BODY" | grep -oE '<script type="application/ld\+json">[^<]+</script>' | head -1)
+    if [ -z "$jsonld" ]; then
+        fail "Nessun JSON-LD nella homepage"
+        return
     fi
+
+    if [[ "$jsonld" == *'"LegalService"'* ]]; then pass "LegalService presente"; else fail "LegalService mancante"; fi
+    for field in streetAddress postalCode addressLocality telephone; do
+        if echo "$jsonld" | grep -qE "\"${field}\": *\"[^\"]"; then
+            pass "${field} presente"
+        else
+            warn "${field} mancante: compila Impostazioni Studio"
+        fi
+    done
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 7. RISORSE SEO
 # ═══════════════════════════════════════════════════════════════════════════
 check_seo_resources() {
-    print_header "7. RISORSE SEO"
-    
-    print_section "robots.txt"
-    
-    ROBOTS_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}/robots.txt" 2>/dev/null)
-    if [ "$ROBOTS_CODE" = "200" ]; then
-        ROBOTS_CONTENT=$(curl $CURL_OPTS "${BASE_URL}/robots.txt" 2>/dev/null)
-        pass "robots.txt accessibile"
-        
-        if echo "$ROBOTS_CONTENT" | grep -qi "Sitemap:"; then
-            SITEMAP_URL=$(echo "$ROBOTS_CONTENT" | grep -i "Sitemap:" | head -1 | awk '{print $2}' | tr -d '\r')
-            pass "Sitemap dichiarata: ${SITEMAP_URL}"
-            
-            # Verifica che il dominio nella sitemap sia corretto
-            if echo "$SITEMAP_URL" | grep -q "${DOMAIN_NAKED}"; then
-                pass "Sitemap usa il dominio corretto"
-            else
-                fail "Sitemap usa dominio SBAGLIATO: ${SITEMAP_URL}"
-            fi
+    print_header "7. ROBOTS E SITEMAP"
+
+    local value count
+
+    fetch "${BASE_URL}/robots.txt"
+    if [ "$CODE" = "200" ]; then
+        if tr -d '\r' < "$TMP/body" | grep -qE '^Disallow:[[:space:]]*/[[:space:]]*$'; then
+            fail "robots.txt blocca tutto il sito (Disallow: /)"
         else
-            warn "Sitemap non dichiarata in robots.txt"
+            pass "robots.txt accessibile"
         fi
-        
-        if echo "$ROBOTS_CONTENT" | grep -E "^Disallow:[[:space:]]*/[[:space:]]*$" | grep -qv "#"; then
-            fail "ATTENZIONE: Disallow: / blocca tutto il sito!"
+        value=$(tr -d '\r' < "$TMP/body" | grep -i '^Sitemap:' | head -1 | cut -d: -f2- | clean)
+        if [ -z "$value" ]; then
+            warn "Sitemap non indicata in robots.txt"
+        elif own_address "$value"; then
+            pass "Sitemap indicata: ${value}"
+        else
+            fail "Sitemap di un altro dominio in robots.txt: ${value}"
         fi
     else
-        warn "robots.txt non trovato (${ROBOTS_CODE})"
+        warn "robots.txt non trovato (${CODE})"
     fi
-    
-    print_section "sitemap.xml"
-    
-    SITEMAP_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}/sitemap.xml" 2>/dev/null)
-    if [ "$SITEMAP_CODE" = "200" ]; then
-        SITEMAP=$(curl $CURL_OPTS "${BASE_URL}/sitemap.xml" 2>/dev/null)
-        URL_COUNT=$(echo "$SITEMAP" | grep -c "<loc>" || echo "0")
-        pass "sitemap.xml accessibile (${URL_COUNT} URLs)"
-        
-        # Verifica che gli URL nella sitemap usino il dominio corretto
-        FIRST_URL=$(echo "$SITEMAP" | grep -oE "<loc>[^<]*</loc>" | head -1 | sed 's/<loc>//;s/<\/loc>//')
-        if echo "$FIRST_URL" | grep -q "${DOMAIN_NAKED}"; then
-            pass "URLs nella sitemap usano il dominio corretto"
+
+    fetch "${BASE_URL}/sitemap.xml"
+    if [ "$CODE" = "200" ]; then
+        count=$(echo "$BODY" | grep -o '<loc>' | wc -l | clean)
+        value=$(echo "$BODY" | grep -oE '<loc>[^<]*</loc>' | head -1 | sed -E 's/<[^>]*>//g' | clean)
+        if [ "$count" -eq 0 ]; then
+            fail "sitemap.xml senza pagine"
+        elif own_address "$value"; then
+            pass "sitemap.xml con ${count} pagine"
         else
-            fail "URLs nella sitemap usano dominio SBAGLIATO: ${FIRST_URL}"
+            fail "sitemap.xml con indirizzi di un altro dominio: ${value}"
         fi
     else
-        warn "sitemap.xml non trovato (${SITEMAP_CODE})"
+        warn "sitemap.xml non trovata (${CODE})"
     fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 8. PAGINE CRITICHE (DINAMICHE DA HOMEPAGE)
+# 8. PAGINE COLLEGATE DALLA HOMEPAGE
 # ═══════════════════════════════════════════════════════════════════════════
-check_critical_pages() {
-    print_header "8. PAGINE CRITICHE (da Homepage)"
-    
-    print_section "Estrazione link interni"
-    
-    # Scarica homepage e estrai link interni
-    HTML=$(curl $CURL_OPTS "${BASE_URL}/" 2>/dev/null)
-    
-    # Estrai tutti i link interni (che iniziano con /)
-    # Escludi anchor (#), static, media, admin
-    ALL_LINKS=$(echo "$HTML" | grep -oE 'href="(/[^"]*)"' | sed 's/href="//;s/"$//' | grep -v '#' | grep -v '/static' | grep -v '/media' | grep -v '/admin' | grep -v 'favicon' | sort -u)
-    
-    # Prendi solo i link "principali" (non sotto-pagine troppo profonde)
-    # Conta max 2 livelli di profondità
-    MAIN_LINKS=$(echo "$ALL_LINKS" | awk -F'/' 'NF<=4' | sort -u)
-    
-    if [ -n "$MAIN_LINKS" ]; then
-        LINK_COUNT=$(echo "$MAIN_LINKS" | wc -l | xargs)
-        info "Link interni trovati: ${LINK_COUNT}"
-    else
-        warn "Nessun link interno trovato"
-        MAIN_LINKS="/ /contatti/ /privacy/"
-    fi
-    
-    print_section "Status Code Pagine"
-    
-    # Testa ogni pagina
-    for PAGE in $MAIN_LINKS; do
-        CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}${PAGE}" 2>/dev/null)
-        if [ "$CODE" = "200" ]; then
-            pass "${PAGE} → 200 OK"
-        elif [ "$CODE" = "301" ] || [ "$CODE" = "302" ]; then
-            REDIR_LOC=$(curl $CURL_OPTS -I "${BASE_URL}${PAGE}" 2>/dev/null | grep -i "^location:" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-            info "${PAGE} → ${CODE} → ${REDIR_LOC}"
-        elif [ "$CODE" = "404" ]; then
-            fail "${PAGE} → 404 Not Found"
-        else
-            fail "${PAGE} → ${CODE}"
-        fi
+check_pages() {
+    print_header "8. PAGINE COLLEGATE DALLA HOMEPAGE"
+
+    # Fino a due livelli. La homepage è già verificata
+    local links link
+    links=$(echo "$HOME_BODY" | grep -oE 'href="/[^/"#?][^"#?]*"' | cut -d'"' -f2 |
+        grep -vE '^/(static|media|admin)|favicon' | awk -F/ 'NF <= 4' | sort -u)
+    [ -n "$links" ] || warn "Nessuna pagina collegata"
+
+    for link in $links; do
+        fetch "${BASE_URL}${link}"
+        case "$CODE" in
+            200) pass "${link} → 200 OK" ;;
+            30?) info "${link} → ${CODE} → ${LOCATION}" ;;
+            *) fail "${link} → ${CODE}" ;;
+        esac
     done
-    
-    print_section "Pagina 404 personalizzata"
-    
-    NOTFOUND_HTML=$(curl $CURL_OPTS "${BASE_URL}/pagina-che-non-esiste-12345/" 2>/dev/null)
-    NOTFOUND_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "${BASE_URL}/pagina-che-non-esiste-12345/" 2>/dev/null)
-    
-    if [ "$NOTFOUND_CODE" = "404" ]; then
-        if echo "$NOTFOUND_HTML" | grep -qi "404\|non trovata\|not found"; then
-            pass "Pagina 404 personalizzata"
-        else
-            info "404 restituito ma pagina non sembra personalizzata"
-        fi
-    else
-        warn "Pagina inesistente restituisce ${NOTFOUND_CODE} invece di 404"
-    fi
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 9. PERFORMANCE SERVER
+# 9. CONFIGURAZIONE DI PRODUZIONE
 # ═══════════════════════════════════════════════════════════════════════════
-check_nginx_performance() {
-    print_header "9. PERFORMANCE SERVER"
-    
-    HEADERS=$(curl $CURL_OPTS -I "${BASE_URL}/" 2>/dev/null)
-    
-    print_section "HTTP/2"
-    
-    H2_CHECK=$(curl $CURL_OPTS -I --http2 "${BASE_URL}/" 2>/dev/null | head -1)
-    if echo "$H2_CHECK" | grep -qi "HTTP/2"; then
-        pass "HTTP/2 attivo"
-    else
-        warn "HTTP/2 non rilevato (potrebbe essere HTTP/1.1)"
-    fi
-    
-    print_section "Keep-Alive"
-    
-    if echo "$HEADERS" | grep -qi "keep-alive\|connection: keep-alive"; then
-        pass "Keep-Alive attivo"
-    else
-        info "Keep-Alive non esplicitamente dichiarato"
-    fi
-    
-    print_section "Vary Header"
-    
-    if echo "$HEADERS" | grep -qi "vary:"; then
-        VARY=$(echo "$HEADERS" | grep -i "vary:" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-        pass "Vary: ${VARY}"
-    else
-        info "Vary header non presente"
-    fi
-}
+check_production() {
+    print_header "9. CONFIGURAZIONE DI PRODUZIONE"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# 10. CONFRONTO DOMINI
-# ═══════════════════════════════════════════════════════════════════════════
-check_domain_comparison() {
-    print_header "10. CONFRONTO DOMINI"
-    
-    print_section "www.${DOMAIN}"
-    
-    WWW_RESPONSE=$(curl $CURL_OPTS -I "https://${DOMAIN_WWW}/" 2>/dev/null)
-    WWW_CODE=$(echo "$WWW_RESPONSE" | head -1 | awk '{print $2}')
-    info "Status: ${WWW_CODE}"
-    
-    if [ "$WWW_CODE" = "301" ]; then
-        WWW_LOC=$(echo "$WWW_RESPONSE" | grep -i "^location:" | head -1 | cut -d: -f2- | tr -d '\r' | xargs)
-        info "Redirect a: ${WWW_LOC}"
-        if echo "$WWW_LOC" | grep -q "${DOMAIN_NAKED}"; then
-            pass "Redirect www → naked configurato correttamente (301)"
-        fi
-    elif [ "$WWW_CODE" = "200" ]; then
-        fail "www serve contenuto direttamente (dovrebbe fare redirect)"
-    fi
-    
-    print_section "${DOMAIN} (naked)"
-    
-    NAKED_CODE=$(curl $CURL_OPTS -o /dev/null -w "%{http_code}" "https://${DOMAIN_NAKED}/" 2>/dev/null)
-    info "Status: ${NAKED_CODE}"
-    
-    if [ "$NAKED_CODE" = "200" ]; then
-        pass "Naked domain serve contenuto correttamente"
+    fetch "${BASE_URL}/pagina-che-non-esiste-12345/"
+    if [ "$CODE" != "404" ]; then
+        fail "Una pagina inesistente risponde ${CODE} invece di 404"
+    elif [[ "$BODY" == *"DEBUG = True"* ]]; then
+        fail "Il sito è in modalità di sviluppo (DEBUG attivo): gli errori mostrano codice e impostazioni"
     else
-        fail "Naked domain non restituisce 200 (${NAKED_CODE})"
+        pass "Pagina 404 del sito, DEBUG spento"
     fi
+
+    # Allegati dei clienti, password e codice
+    local path
+    for path in /media/appointments/ /media/domiciliazioni/ /private_media/ /.env /.git/config; do
+        fetch "${BASE_URL}${path}"
+        case "$CODE" in
+            403|404|410|444) pass "${path} non raggiungibile (${CODE})" ;;
+            200) fail "${path} è raggiungibile da chiunque" ;;
+            *) warn "${path} risponde ${CODE:-000}" ;;
+        esac
+    done
 }
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -729,65 +420,46 @@ check_domain_comparison() {
 # ═══════════════════════════════════════════════════════════════════════════
 main() {
     echo ""
-    echo -e "${BOLD}${CYAN}"
-    echo "  ╔═══════════════════════════════════════════════════════════════╗"
-    echo "  ║   VERIFICA PRODUZIONE - Studio Legale                         ║"
-    echo "  ║   $(date '+%Y-%m-%d %H:%M:%S')                                      ║"
-    echo "  ╚═══════════════════════════════════════════════════════════════╝"
-    echo -e "${NC}"
-    
-    # Mostra configurazione
-    echo -e "${CYAN}Configurazione:${NC}"
-    echo "  Dominio:     ${DOMAIN}"
-    echo "  Base URL:    ${BASE_URL}"
-    echo ""
-    
-    # Verifica dipendenze
-    for cmd in curl openssl dig bc; do
-        if ! command -v $cmd &> /dev/null; then
-            echo -e "${YELLOW}Attenzione: $cmd non trovato, alcune verifiche potrebbero fallire${NC}"
-        fi
+    echo -e "${BOLD}${CYAN}  VERIFICA PRODUZIONE - Studio Legale${NC}"
+    echo "  $(date '+%Y-%m-%d %H:%M:%S')  ${BASE_URL}"
+
+    if [ "$DOMAIN" = "example.com" ]; then
+        echo ""
+        echo "  Indica il dominio da verificare: bash $0 miodominio.it"
+        exit 2
+    fi
+    for cmd in curl openssl; do
+        command -v "$cmd" >/dev/null || { echo "  Manca il comando $cmd"; exit 2; }
     done
-    
-    # Esegui tutti i check
-    check_dns
-    check_ssl
-    check_security_headers
-    check_static_files
-    check_seo
-    check_schema_org
-    check_seo_resources
-    check_critical_pages
-    check_nginx_performance
-    check_domain_comparison
-    
-    # Riepilogo finale
+
+    if check_connection; then
+        check_ssl
+        check_security_headers
+        check_static_files
+        check_seo
+        check_schema_org
+        check_seo_resources
+        check_pages
+        check_production
+    fi
+
     print_header "RIEPILOGO"
     echo ""
     echo -e "  ${GREEN}✓ Passati:${NC}  ${PASS}"
     echo -e "  ${YELLOW}⚠ Warning:${NC} ${WARN}"
     echo -e "  ${RED}✗ Falliti:${NC}  ${FAIL}"
     echo ""
-    
-    TOTAL=$((PASS + WARN + FAIL))
-    if [ "$TOTAL" -gt 0 ]; then
-        SCORE=$(( (PASS * 100) / TOTAL ))
-        echo -e "  ${BOLD}Score: ${SCORE}%${NC}"
-    fi
-    
+    echo -e "  ${BOLD}Score: $((PASS * 100 / (PASS + WARN + FAIL)))%${NC}"
+
     if [ "$FAIL" -gt 0 ]; then
-        echo ""
-        echo -e "  ${RED}Ci sono ${FAIL} problemi da risolvere!${NC}"
+        echo -e "  ${RED}Problemi da risolvere: ${FAIL}${NC}"
         exit 1
     elif [ "$WARN" -gt 0 ]; then
-        echo ""
-        echo -e "  ${YELLOW}Ci sono ${WARN} warning da valutare.${NC}"
-        exit 0
+        echo -e "  ${YELLOW}Warning da valutare: ${WARN}${NC}"
     else
-        echo ""
         echo -e "  ${GREEN}Tutto OK! 🎉${NC}"
-        exit 0
     fi
 }
 
-main "$@"
+# Esegui, tranne quando i test caricano solo le funzioni
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main; fi
