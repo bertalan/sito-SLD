@@ -90,7 +90,9 @@ class Command(BaseCommand):
             Page.objects.get(slug='root').add_child(instance=homepage)
             
             # Configura il site
-            Site.objects.update_or_create(is_default_site=True, defaults={'root_page': homepage})
+            Site.objects.update_or_create(
+                is_default_site=True, defaults={'root_page': homepage},
+                create_defaults={'root_page': homepage, 'hostname': 'localhost'})
             if welcome:
                 welcome.delete()
             

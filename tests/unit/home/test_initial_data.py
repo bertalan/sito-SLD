@@ -56,6 +56,12 @@ def test_demo_data_keeps_the_domain_and_the_settings_already_written():
     assert SiteSettings.get_current().lawyer_name == 'Avv. Anna Bianchi'
 
 
+def test_demo_data_creates_a_missing_site():
+    Site.objects.all().delete()
+    call_command('setup_demo_data')
+    assert Site.objects.get().hostname == 'localhost'
+
+
 def test_force_adds_only_what_is_missing(capsys):
     HomePageFactory(about_title='IL MIO TESTO')
     call_command('setup_demo_data')
