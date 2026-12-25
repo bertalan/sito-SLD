@@ -7,7 +7,7 @@ stage/stage.sh reset-db   # ricrea DB e media dal backup, anonimizzati
 stage/stage.sh up         # avvia o ricrea sld-web: http://localhost:8010
 stage/stage.sh logs -f    # log, comprese le email (stampate, mai inviate)
 stage/stage.sh down       # elimina sld-web; sld-db resta acceso
-stage/stage.sh test       # suite completa su Linux e PostgreSQL (o solo i percorsi indicati)
+stage/stage.sh test       # tutti i test veloci su Linux e PostgreSQL (o solo i percorsi indicati)
 container exec sld-web python manage.py update_index   # un comando di manage.py: qui reindicizza la ricerca
 ```
 

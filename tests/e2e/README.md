@@ -1,11 +1,11 @@
-# Test E2E per Cookie Banner, Accessibilità e Navigazione Mobile
+# Test E2E per Cookie Banner, Accessibilità, Navigazione Mobile e Prenotazione
 
 ## Setup
 
 1. Installa le dipendenze:
 ```bash
 pip install -r requirements-test.txt
-playwright install chromium
+playwright install chromium   # se manca, i test usano Chrome
 ```
 
 2. Assicurati che il server Django sia in esecuzione:
@@ -52,6 +52,11 @@ pytest test_complete_interactions.py -v
 pytest test_mobile_navigation.py -v
 ```
 
+### Solo test modulo di prenotazione
+```bash
+pytest test_booking_form.py -v
+```
+
 ### Test su viewport specifico
 ```bash
 # Solo mobile
@@ -63,19 +68,12 @@ pytest -v -k "desktop"
 # Solo tablet
 pytest -v -k "tablet"
 
-# Solo iPhone 15 Pro
+# Solo iPhone 15 Pro e Pro Max
 pytest -v -k "iphone_15_pro"
 ```
 
 ### Test con browser visibile (debugging)
-```bash
-pytest -v --headed
-```
-
-### Test con slowmo (per vedere le azioni)
-```bash
-pytest -v --slowmo 500
-```
+Le opzioni `--headed` e `--slowmo` di pytest-playwright qui non hanno effetto: il browser lo apre la fixture `browser` di `conftest.py`. Per vedere le azioni, lì cambia `headless=True` in `headless=False, slow_mo=500` (due righe).
 
 ## Struttura Test
 
@@ -109,7 +107,7 @@ pytest -v --slowmo 500
 - **TestScriptInterference**: Senza Lucide, senza Tailwind, errori JS
 
 ### test_matomo_tracking.py
-- **TestMatomoTracking**: Test tracking Matomo con visitatore reale
+- **TestMatomoTracking**: Caricamento e comandi di Matomo durante la visita
   - `test_matomo_script_loads_with_consent`: Verifica caricamento script dopo consenso
   - `test_matomo_paq_commands_queued`: Verifica comandi _paq eseguiti
   - `test_matomo_tracker_url_configured`: Verifica configurazione tracker URL
@@ -117,8 +115,11 @@ pytest -v --slowmo 500
   - `test_visitor_journey_tracking`: Simula percorso multi-pagina
   - `test_console_logs_for_matomo_errors`: Verifica assenza errori JS
   - `test_init_matomo_function_callable`: Verifica funzione initMatomo
-- **TestMatomoWithRealConfig**: Test con server Matomo reale
-  - `test_matomo_server_reachable`: Verifica connessione a piwik.gpsbooking.com
+- **TestMatomoWithRealConfig**: Test con il server Matomo configurato nel sito
+  - `test_matomo_server_reachable`: Verifica le risposte del server; se non ne arrivano il test passa lo stesso
+
+### test_booking_form.py
+- Cosa invia il modulo di prenotazione. La richiesta viene intercettata: sul server non resta nessuna prenotazione
 
 ### test_mobile_navigation.py
 - **TestMobileMenuBasic**: Apertura/chiusura menu hamburger, navigazione link
@@ -152,7 +153,8 @@ pytest -v --slowmo 500
 
 ## Configurazione
 
+L'URL base si cambia con la variabile d'ambiente `BASE_URL` (predefinito `http://localhost:8000`).
+
 Modifica `conftest.py` per:
-- Cambiare URL base (`BASE_URL`)
 - Aggiungere/rimuovere viewport
 - Modificare timeout

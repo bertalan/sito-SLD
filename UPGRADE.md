@@ -85,7 +85,7 @@ git push origin main
 
 ### File che NON dovresti modificare (core)
 Questi file vengono aggiornati dal template. Evita modifiche dirette:
-- `booking/*.py` (tranne configurazioni)
+- `booking/*.py`
 - `domiciliazioni/*.py`
 - `home/management/commands/*.py`
 - `sld_project/settings/*.py`
@@ -94,11 +94,11 @@ Questi file vengono aggiornati dal template. Evita modifiche dirette:
 ### File che PUOI personalizzare
 Questi sono tuoi, il template non li sovrascrive:
 - `.env` (mai committato)
-- `media/*` (mai committato)
-- Template HTML custom in `templates/`
+- `media/*` e `private_media/*` (mai committati)
+- Testi, colori, logo e dati dello studio: stanno nel database, si cambiano dall'admin
 
 ### File ibridi (attenzione ai conflitti)
-- `sld_project/templates/*.html` - struttura dal template, contenuti tuoi
+- Template HTML (`sld_project/templates/` e `*/templates/`) - struttura dal template, modifiche tue
 - `README.md` - potresti voler mantenere il tuo
 
 ### Risoluzione tipica
@@ -112,7 +112,7 @@ git checkout --ours path/to/my-custom-file.html
 
 # Dopo aver risolto
 git add .
-git commit -m "Merge upstream v1.x.x"
+git commit -m "Merge upstream vX.Y.Z"
 ```
 
 ## 🗄️ Migrazioni Database
@@ -123,8 +123,10 @@ Dopo ogni aggiornamento:
 # Sviluppo (Docker)
 docker compose exec web python manage.py migrate
 
-# Produzione (senza Docker)
+# Produzione (senza Docker). Con le impostazioni di produzione `migrate` si ferma
+# se nel .env mancano la posta o la modalità di pagamento
 source venv/bin/activate
+export DJANGO_SETTINGS_MODULE=sld_project.settings.production
 python manage.py migrate
 ```
 
@@ -143,13 +145,16 @@ I contenuti restano: si perdono solo la preferenza sulle scorciatoie da tastiera
 
 ### Se le migrazioni falliscono
 
-1. **Conflitto migrazioni**: il template ha squashato le migrazioni
+1. **Migrazione già applicata a mano**: segnala come eseguita, sempre con il suo numero
    ```bash
-   # Marca come applicate senza eseguire
-   python manage.py migrate <app> --fake
+   # Vedi quali mancano
+   python manage.py showmigrations <app>
+   # Marca come applicate, senza eseguirle, tutte quelle fino al numero indicato
+   python manage.py migrate <app> <numero> --fake
    ```
+   Senza numero `--fake` segna anche quelle nuove, e le colonne che dovevano creare non ci saranno. Per le prime migrazioni di `booking`, riunite in `0001_initial_squashed`, non serve: Django le riconosce da solo.
 
-2. **Tabella già esiste**: migrazione già applicata manualmente
+2. **Tabella già esiste**: tabelle della prima migrazione già presenti nel database
    ```bash
    python manage.py migrate <app> --fake-initial
    ```

@@ -7,30 +7,36 @@
 
 ## ⚠️ Importante: Configurazione Centralizzata
 
-**TUTTE le configurazioni sono in SiteSettings (database).**
+**I dati dello studio e i contenuti sono in SiteSettings (database).** Si modificano da: Admin → Impostazioni → Impostazioni Studio
 
-Configura da: Admin → Impostazioni → Impostazioni Studio
+**Chiavi, password e configurazione del server sono nel `.env`**: pagamenti, casella che spedisce le email, Google Calendar, durata degli appuntamenti. L'elenco è in `.env.example`.
 
 ## Architettura Dati Centralizzata
 
-**SiteSettings** (`sld_project/models.py`) = unica fonte per tutti i dati:
+**SiteSettings** (`sld_project/models.py`) = unica fonte per i dati dello studio:
 
 ### 📋 Identità Studio
 ```python
-studio_name, lawyer_name, logo, favicon
+studio_name, lawyer_name, logo, favicon, default_social_image
 ```
 
-> **logo**: immagine SVG/PNG caricata in Wagtail **Images** (non Documents)
-> **favicon**: immagine ICO/PNG/SVG per l'icona del browser
+> **logo**: immagine SVG/PNG/JPG caricata in Wagtail **Immagini** (non Documenti)
+> **favicon**: immagine PNG/SVG per l'icona del browser (i file ICO non si possono caricare)
+> **default_social_image**: immagine 1200x630 per le condivisioni social
 
 ### 📧 Email
 ```python
 email        # Email visibile ai clienti: sito, firma delle email, inviti di calendario, risposte dei clienti
 email_pec    # PEC visibile ai clienti: sito e firma delle email
 alert_email  # Email che riceve gli avvisi del sito: obbligatoria, i clienti non la vedono
+
+# Facoltative, per affidare gli avvisi a persone o caselle diverse
+bookings_email        # prenotazioni, richieste da ricontattare, pagamenti da verificare
+domiciliazioni_email  # richieste di domiciliazione
 ```
 
-> Ogni campo fa una cosa sola: se `alert_email` è vuoto gli avvisi non partono e nei log c'è un errore.
+> Se una delle due facoltative è vuota, i suoi avvisi arrivano ad `alert_email`. Se manca anche quella non
+> partono e nei log c'è un errore. L'email visibile ai clienti non riceve mai avvisi.
 > La casella che **spedisce** è un'altra cosa: si configura nel `.env` (`EMAIL_*` e `DEFAULT_FROM_EMAIL`).
 
 ### 📞 Contatti
@@ -40,7 +46,7 @@ phone, mobile_phone
 
 ### 📍 Sede
 ```python
-address, city, maps_lat, maps_lng, maps_url
+address, city, province, cap, maps_lat, maps_lng, maps_url
 ```
 
 > **maps_lat/maps_lng**: coordinate come testo, accettano sia punto che virgola (es: `41,9028` → salvato come `41.9028`)
@@ -150,7 +156,7 @@ settings.get_contact_dict()  # ritorna dict con i dati visibili ai clienti
 `sld_project/mail.py`, usato da `booking` e `domiciliazioni`:
 - `get_studio()`: dati da mostrare ai clienti. Un campo vuoto resta vuoto e chi lo usa lo omette
 - `signature(studio)`: firma delle email
-- `studio_inbox()`: destinatario degli avvisi allo studio (`alert_email`)
+- `studio_inbox(campo)`: destinatario degli avvisi allo studio (il campo indicato oppure `alert_email`)
 
 ## Template Filter b64encode
 
@@ -158,7 +164,9 @@ settings.get_contact_dict()  # ritorna dict con i dati visibili ai clienti
 ```python
 @register.filter
 def b64encode(value):
-    return base64.b64encode(value.encode()).decode()
+    if not value:
+        return ''
+    return base64.b64encode(str(value).encode('utf-8')).decode('utf-8')
 ```
 
 ## Pagine Wagtail
@@ -168,7 +176,9 @@ def b64encode(value):
 | Home | `home.HomePage` | `home` |
 | Servizi | `services.ServicesIndexPage` | `aree-attivita` |
 | Contatti | `contact.ContactPage` | `contatti` |
-| Domiciliazioni | `domiciliazioni.DomiciliazioniPage` | `domiciliazioni` || Articoli | `articles.ArticleIndexPage` | `articoli` |
+| Domiciliazioni | `domiciliazioni.DomiciliazioniPage` | `domiciliazioni` |
+| Articoli | `articles.ArticleIndexPage` | `articoli` |
+
 ## Domiciliazioni - Tribunali
 
 Impostazioni Studio → Domiciliazioni, un ufficio per riga nel formato `codice|Nome`. Il nome
@@ -177,8 +187,10 @@ compare nel modulo, nelle email e come luogo negli inviti di calendario.
 ## Demo Data
 
 ```bash
-docker compose exec web python manage.py setup_demo_data --force
+docker compose exec web python manage.py setup_demo_data
 ```
+
+Se una HomePage esiste già il comando si ferma. Con `--force` prosegue e crea solo ciò che manca: i contenuti esistenti restano.
 Crea:
 - SiteSettings con dati studio
 - HomePage con testi hero
@@ -203,7 +215,7 @@ Crea:
 | Mediazione obbligatoria | Guide Legali | Mediazione |
 | Eredità con debiti | Novità Normative | Famiglia e Successioni |
 
-> Gli articoli hanno contenuti HTML completi (~500-800 parole) e date di pubblicazione scaglionate.
+> Gli articoli hanno contenuti HTML completi (circa 200 parole) e date di pubblicazione scaglionate.
 
 ## Festività Italiane
 
@@ -235,7 +247,7 @@ Festività supportate: `capodanno`, `epifania`, `pasqua`, `pasquetta`, `liberazi
 
 ## Migrazioni
 
-Una per app: `*/migrations/0001_initial.py`
+Ogni app ha le sue, in `*/migrations/`
 ```bash
 docker compose exec web python manage.py migrate
 docker compose exec web python manage.py makemigrations <app>
@@ -251,24 +263,24 @@ docker compose exec web python manage.py makemigrations <app>
 | Hero | `home/templates/home/home_page.html` |
 | SEO | `home/templatetags/seo_tags.py` |
 | Privacy/Terms | SiteSettings → `privacy_policy`, `terms_conditions` (contenuto da DB) |
-| Colori | SiteSettings → pannello Colori. Nei template solo le classi `brand-*`: `brand-black`, `brand-white`, `brand-gray`, `brand-silver`, `brand-accent`; su sfondo scuro `brand-gray-on-dark` e `brand-accent-on-dark`, per i testi attenuati `brand-gray-muted` |
+| Colori | SiteSettings → pannello Colori. Nei template solo le classi `brand-*`: `brand-black`, `brand-white`, `brand-gray`, `brand-silver`, `brand-accent`, `brand-dark`, `brand-accent-hover`; su sfondo scuro `brand-gray-on-dark` e `brand-accent-on-dark`, per i testi attenuati `brand-gray-muted` |
 
 ## Icone
 
-Lucide Icons via CDN. Nomi usati: `scale`, `users`, `file-contract`, `briefcase`, `landmark`, `shield-alt`, `coins`, `handshake`
+Lucide Icons via CDN. Usa i nomi del catalogo [lucide.dev/icons](https://lucide.dev/icons), per esempio `scale`, `users`, `briefcase`, `landmark`, `coins`, `handshake`: con un nome che non esiste l'icona non compare
 
 ## Funzionalità Admin (v1.2.0+)
 
 ### 📧 Reinvio Email Appuntamenti
-Da Wagtail Admin → Snippets → Appuntamenti:
+Da Admin → Prenotazioni → Appuntamenti:
 1. Seleziona uno o più appuntamenti
 2. Dal menu azioni, scegli **"📧 Reinvia email"**
 3. Conferma nella pagina di riepilogo
 
 ### 🔄 Allineamento Google Calendar
 Verifica sincronizzazione tra appuntamenti e Google Calendar:
-- Admin → Prenotazioni → **Allineamento Calendario**
-- Mostra appuntamenti orfani (non più in Calendar)
+- Admin → Prenotazioni → **Verifica allineamento**
+- Mostra appuntamenti orfani: quelli senza un evento alla stessa ora in Calendar, perché cancellato o non ancora aggiunto
 - Cancellazione sicura con conferma
 
 ### 📊 Badge Stato Regole Disponibilità
@@ -277,7 +289,7 @@ Le regole mostrano badge colorati:
 - ⚪ **Grigio**: regola disabilitata
 
 ### ⏱️ Slot Count Modificabile
-Campo `slot_count` ora editabile per gestire durata appuntamento (multipli di 30 min).
+Campo `slot_count` ("Numero slot") editabile per gestire durata appuntamento, in multipli di `BOOKING_SLOT_DURATION` (30 minuti se manca nel `.env`).
 
 ## Comandi Utili
 
@@ -294,7 +306,7 @@ docker compose exec web python manage.py createsuperuser
 
 ## Configurazione Produzione con Gunicorn
 
-Per garantire che Django usi le impostazioni di produzione (DEBUG=False, sicurezza attiva), configura il servizio systemd:
+Per garantire che Django usi le impostazioni di produzione (DEBUG=False, sicurezza attiva), configura il servizio systemd. Nome e percorsi sono esempi. Il servizio creato da `scripts/1_install.sh` si chiama `gunicorn_studio.service` e non contiene la riga `DJANGO_SETTINGS_MODULE`: va aggiunta.
 
 ### File: `/etc/systemd/system/gunicorn-studiolegale.service`
 
@@ -335,7 +347,9 @@ sudo systemctl status gunicorn-studiolegale.service
 La variabile `DJANGO_SETTINGS_MODULE=sld_project.settings.production` è **essenziale** per:
 - `DEBUG=False`
 - Header di sicurezza HTTP attivi
-- CSRF/CORS configurati per il dominio di produzione
+- Redirect a HTTPS e cookie di sessione e CSRF inviati solo su HTTPS
+
+Va scritta nel servizio: nel `.env` non ha effetto.
 
 ## Pagine di Errore Personalizzate
 
@@ -343,7 +357,7 @@ Il sito include pagine di errore personalizzate per 403, 404 e 500:
 
 | Codice | Template | Descrizione |
 |--------|----------|-------------|
-| 403 | `sld_project/templates/403.html` | Accesso negato/CSRF |
+| 403 | `sld_project/templates/403.html` | Accesso negato (per gli errori CSRF compare la pagina di Django) |
 | 404 | `sld_project/templates/404.html` | Pagina non trovata |
 | 500 | `sld_project/templates/500.html` | Errore del server |
 
@@ -354,8 +368,8 @@ Le pagine 403 e 500 includono un link mailto con informazioni diagnostiche autom
 1. **Mai hardcodare** dati studio nei template - usare SiteSettings
 2. **mobile_phone** è opzionale, mostrare solo se compilato
 3. **Email** sempre con `|b64encode` per anti-spam
-4. I test devono passare: **~115 test unit** + **180 test E2E**
+4. I test devono passare: vedi README, sezione Test
 5. Admin: `/admin/` (Wagtail) e `/django-admin/` (Django)
-6. **In `.env`**: DEBUG, SECRET_KEY, DATABASE_URL + **tutte le chiavi pagamento** (STRIPE_*, PAYPAL_*)
-7. Ogni campo SiteSettings ha `help_text` con istruzioni (es: dove trovare chiavi Stripe)
+6. **In `.env`**: SECRET_KEY, ALLOWED_HOSTS, DATABASE_URL, EMAIL_* + **tutte le chiavi pagamento** (STRIPE_*, PAYPAL_*). In `.env.example` è scritto dove trovarle
+7. Ogni campo SiteSettings ha `help_text` con istruzioni (es: dove trovare l'ID di Google Analytics)
 8. **Produzione**: Assicurarsi che `DJANGO_SETTINGS_MODULE=sld_project.settings.production` sia configurato nel servizio Gunicorn
